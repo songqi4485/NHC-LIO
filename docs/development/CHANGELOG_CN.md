@@ -55,3 +55,16 @@
 - 修复：IMU 采样网格抖动（166.7 Hz → 200.0 Hz）；JSON 元数据统一 LF
 - 文档 4 份：统一数据接口设计、仿真数据采集报告、标签生成与坐标系验证、数据质量检查报告
 - 提交：`数据：完成仿真数据采集与标签生成`
+
+## [阶段 5] 2026-12-08 — NHC-Net 训练与 ONNX 部署
+
+- 新增 `models/nhc_net.py`：论文 Fig.2 结构（Conv 32/64/128，核 1×1/3×3/2×2，FC 100/50，Dropout 0.2），978,756 参数
+- 新增 `models/onnx_export.py`：导出（opset 17、批维动态）、onnx.checker、ORT 一致性、延迟统计、SHA-256
+- 新增 `training/train_nhc_net.py`：main() 显式配置，quick（3 轮）/ full（1500 轮）两档，MSE + Adam + MultiStep
+- 新增 C++ 推理封装 `nhc_onnx_runner.hpp`（维度/NaN/SHA 校验、失败即异常，未编译 B1）+ CMake 选项 NHC_ENABLE_ONNX_INFERENCE
+- 完整训练 400 s（RTX 4060）：验证损失 0.005736；测试 v_lat RMSE 0.386 / v_up RMSE 0.096 m/s
+- ONNX 一致性：PyTorch vs ORT 最大绝对误差 3.6e-12；CPU 推理 0.224 ms（P95 0.309 ms）
+- 如实记录泛化缺口：训练集无侧滑样本，低附着测试集 v_lat RMSE 0.545（OOD），计划在阶段 7 用 sim-v2 数据补充训练覆盖
+- 新增 `tests/python/test_nhc_net.py`（7 项）；全量 43 passed / 1 skipped
+- 文档 2 份：NHC-Net 网络与训练说明、ONNX 部署与一致性验证
+- 提交：`模型：完成NHC-Net训练与ONNX部署`

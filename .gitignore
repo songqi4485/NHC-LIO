@@ -85,6 +85,9 @@ runs/**
 !runs/**/env.json
 !runs/**/metrics.json
 !runs/**/notes.md
+!runs/**/评价指标.json
+!runs/**/实验参数.json
+!runs/**/训练历史.csv
 
 results/**
 !results/**/

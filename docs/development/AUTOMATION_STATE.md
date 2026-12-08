@@ -7,13 +7,14 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前阶段 | 阶段 5：NHC-Net 训练与 ONNX 部署（下一轮） |
+| 当前阶段 | 阶段 6：NHC 因子、自适应噪声与集成（下一轮） |
 | 阶段 1 | ✅ 通过（含复核） |
 | 阶段 2 | ✅ 通过（公式推导、未明确参数、源码映射、集成设计、差异表 全部完成） |
 | 阶段 3 | ✅ 通过（8 类地形 + 动力学 + IMU/LiDAR + 场景/运行器 + 4 份文档） |
 | 阶段 4 | ✅ 通过（统一接口 + 10×9 滑窗 + 序列级划分 + 质检 38/38） |
-| 最近一次 Git SHA | 阶段 4 提交后更新（阶段 3 末为 `2a052ba`） |
-| 最近一次测试 | `pytest tests/python -q` → 36 passed, 1 skipped |
+| 阶段 5 | ✅ 通过（NHC-Net 978k 参数；1500 轮；ONNX 3.6e-12 一致；C++ 未编译 B1） |
+| 最近一次 Git SHA | 阶段 5 提交后更新（阶段 4 末为 `d1c4400`） |
+| 最近一次测试 | `pytest tests/python -q` → 43 passed, 1 skipped |
 | 当前阻塞 | B1：无 Ubuntu/ROS 2 → C++ 编译、Gazebo、colcon 集成不可执行（见 `BLOCKERS.md`） |
 | 已确认结论 | `gtsam` 无 Windows/py3.12 轮子 → 阶段 6 求解后端按 D-003 走自研 SE(3) GN 复刻 |
 | 可用算力 | Windows + Python 3.12 + PyTorch 2.6.0+cu124（RTX 4060 8 GB，CUDA 可用） |
@@ -34,8 +35,9 @@
 
 ## 下一项自动执行任务
 
-阶段 5：NHC-Net 实现与两档训练
-（10×9 输入；Conv 32/64/128（核 1×1、3×3、2×2）+ BN/ReLU；FC 100/50；Dropout 0.2；MSE；Adam lr=0.005；
-快速闭环档验证链路，完整档按多地形训练；ONNX 导出 + PyTorch/ONNX Runtime 数值一致性 + 推理延迟），
-完成后提交 `模型：完成NHC-Net训练与ONNX部署`。
+阶段 6：NHC 因子与自适应噪声
+（残差 r_v = 1/t_ij · R_i^T(p_j−p_i)|lat,up − v_net；解析雅可比 + 中心差分校验 <1e-5；
+σ = clip(σ_min + v_od·|Δda|·S_Y, σ_min, σ_max)；SE(3) Gauss-Newton 求解器（GTSAM 不可用，D-003）；
+NHC-LIO-I/II/III 三方案与 Oracle 上限；关闭 NHC 时退化回归），
+完成后提交 `算法：完成NHC因子与自适应噪声实现`。
 

@@ -25,6 +25,18 @@ ament_target_dependencies(nhc_runtime_node
   nhc_lio_interfaces
 )
 
+# ONNX Runtime 推理封装（阶段 5）：默认关闭，避免在无 ORT 环境中断构建
+option(NHC_ENABLE_ONNX_INFERENCE "启用 ONNX Runtime 推理封装（需 onnxruntime）" OFF)
+target_include_directories(nhc_runtime_node PRIVATE include)
+if(NHC_ENABLE_ONNX_INFERENCE)
+  find_package(onnxruntime REQUIRED)
+  target_include_directories(nhc_runtime_node PRIVATE ${onnxruntime_INCLUDE_DIRS})
+  target_link_libraries(nhc_runtime_node ${onnxruntime_LIBRARIES})
+  message(STATUS "NHC: 已启用 ONNX Runtime 推理封装")
+else()
+  message(STATUS "NHC: 未启用 ONNX Runtime 推理封装（NHC_ENABLE_ONNX_INFERENCE=OFF）")
+endif()
+
 install(TARGETS nhc_runtime_node
   DESTINATION lib/${PROJECT_NAME}
 )
