@@ -295,17 +295,22 @@ def run_variant(
         odom_edges, init_poses, diagnostics = prepare_odometry(keyframes, config, sequence, truth_poses)
     else:
         odom_edges, init_poses, diagnostics = prepared
-    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor, truth_poses)
+    # 关键：把真值变换到「图初始化帧」（首帧为单位阵）。否则绝对姿态/速度观测与世界系真值错配，
+    # 在 σ 很小的姿态边下会把整条轨迹拖偏（曾出现 40 m 级退化）。
+    truth_local = np.einsum("ij,njk->nik", np.linalg.inv(truth_poses[0]), truth_poses)
+    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor, truth_local)
 
     # 姿态观测（模拟 IMU 定向）：仅在显式开启时注入。默认关闭，
     # 因为「用真值姿态+噪声」会给图提供绝对定向，属强假设，需在报告中单独说明。
+    r0t = truth_poses[0][:3, :3]
     if config.use_attitude_prior:
         if config.attitude_source == "gyro":
-            measured = _gyro_attitudes(sequence, keyframes)
+            # 陀螺姿态在「世界系」下积分，注入前变换到图初始化帧
+            measured = [r0t.T @ R for R in _gyro_attitudes(sequence, keyframes)]
         elif config.attitude_source == "truth_noise":
             rng_att = np.random.default_rng(config.random_seed + 7)
             measured = [
-                truth_poses[k, :3, :3] @ so3_exp(rng_att.normal(0.0, config.attitude_sigma, 3))
+                truth_local[k, :3, :3] @ so3_exp(rng_att.normal(0.0, config.attitude_sigma, 3))
                 for k in range(len(keyframes))
             ]
         else:
