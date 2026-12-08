@@ -24,3 +24,12 @@
 - 选型报告、系统架构、改造点分析、KITTI 可行性、第一阶段实施记录
 - `scripts/check_env.py` 只读自检 + `tests/python/test_environment.py`
 - 提交：`构建：初始化NHC-LIO复现工程与基础框架`
+
+## [阶段 3 第一增量] 2026-12-08 — 仿真物理内核
+
+- 新增 `python/nhc_lio/geometry/se3.py`（SE(3)/SO(3)、相对位姿、体坐标系速度）
+- 新增 `python/nhc_lio/simulation/{terrain,vehicle}.py`（8 类地形 + 动态自行车/Pacejka/悬架/侧倾 + IMU 比力合成）
+- 新增 `tests/python/test_simulation_physics.py`（9 项物理一致性测试）
+- 修复轮胎侧向力符号（Fy=-μFz·sin(C·atan(Bα))），消除转弯发散；修复后轴地形梯度误用前轴的问题
+- gtsam 在 Windows/py3.12 无轮子 → 阶段 6 采用自研 SE(3) GN 复刻（D-003 生效）
+- 提交：`仿真: 实现高保真车辆动力学与多地形高程场内核`
