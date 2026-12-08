@@ -20,8 +20,9 @@
   - 阶段 6 的 C++ 因子只能交付「源码 + 静态审查」，无法给出编译与运行证据；
   - 阶段 3 的 Gazebo 仿真不可用（改走 D-002 的 Python 动力学仿真）；
   - 阶段 7 的「ROS 2 端到端联调」只能以 Python 复刻链路 + C++ 源码就绪的形式交付。
-- 需要用户做：确认执行 `wsl --install -d Ubuntu-22.04`（约 2~3 GB，可用 `wsl --unregister` 回滚），
-  随后 apt 安装 `ros-humble-desktop` 及 PCL/GTSAM（约 6~8 GB）。
+- 需要用户做：按 `docs/environment/ROS2环境安装手册.md` 执行 `wsl --install -d Ubuntu-22.04`（约 2~3 GB，可 `wsl --unregister` 回滚），
+  再在 Ubuntu 内运行 `bash environment/ros2/install_ros2_humble.sh`（一键安装 ROS 2 Humble + PCL/GTSAM，约 6~8 GB），
+  装好后运行 `bash environment/ros2/verify_environment.sh` 并把输出反馈，用于更新「未测试」项。
 
 ## B2｜KITTI 真实数据未下载
 
