@@ -145,3 +145,15 @@
 - 新增 `tests/python/test_figures.py`（3 项：渲染无缺字、未测试标注、图注来源）
 - 文档 2 份：论文图表复现说明、可视化质量检查报告
 - 全量测试 65 passed / 1 skipped
+
+## [阶段 9] 2026-12-08 — KITTI Raw / OXTS 真实数据接口
+
+- 新增 `data/kitti.py`：KittiRawAdapter（.bin/OXTS/calib/时间戳解析、ring 与逐点时间估算、速度坐标系变换）
+- ring：垂直角在 HDL-64E FOV 内线性分 64 档（标注为估算，非传感器原始字段）
+- time：方位角线性映射到扫描周期（假定匀速旋转，标注为估算）
+- 速度：OXTS (vf,vl,vu) 经 calib_imu_to_velo 旋转后取 y/z 分量，测试断言模长保持且确实旋转
+- 新增 `tests/python/test_kitti_adapter.py`（5 项：元数据/ring与时间合法性/速度变换/缺文件/字段数异常）
+- 修复 3 个实现缺陷：夹具 root 重复、时间戳 list 减法、空列表布尔判断；另修正夹具纳秒单位
+- 文档 3 份：KITTI_Raw适配器设计、真实数据接口说明、KITTI坐标系与速度标签验证
+- 状态如实：接口已实现、真实数据尚未实测；rosbag2 适配器仍为占位（B1）
+- 全量测试 70 passed / 1 skipped
