@@ -138,3 +138,7 @@ results/**
 .env.*
 *.local
 secrets/
+
+# ---------------- 论文原文与派生物（受版权保护，仅本地保存） ----------------
+docs/paper/*.pdf
+docs/paper/论文全文提取.txt
