@@ -58,6 +58,7 @@ class PipelineConfig:
     random_seed: int
     attitude_sigma: float               # 姿态观测标准差（模拟 IMU 定向，rad）
     use_attitude_prior: bool           # 是否注入姿态观测（默认关闭：当前实验仅用里程计 + NHC）
+    attitude_source: str               # `gyro`（陀螺积分，贴近 LIO）或 `truth_noise`
 
 
 @dataclass(frozen=True)
@@ -299,13 +300,18 @@ def run_variant(
     # 姿态观测（模拟 IMU 定向）：仅在显式开启时注入。默认关闭，
     # 因为「用真值姿态+噪声」会给图提供绝对定向，属强假设，需在报告中单独说明。
     if config.use_attitude_prior:
-        rng_att = np.random.default_rng(config.random_seed + 7)
+        if config.attitude_source == "gyro":
+            measured = _gyro_attitudes(sequence, keyframes)
+        elif config.attitude_source == "truth_noise":
+            rng_att = np.random.default_rng(config.random_seed + 7)
+            measured = [
+                truth_poses[k, :3, :3] @ so3_exp(rng_att.normal(0.0, config.attitude_sigma, 3))
+                for k in range(len(keyframes))
+            ]
+        else:
+            raise ValueError(f"未知姿态来源：{config.attitude_source}")
         attitude_edges = [
-            AttitudeEdge(
-                i=k,
-                measurement_rot=truth_poses[k, :3, :3] @ so3_exp(rng_att.normal(0.0, config.attitude_sigma, 3)),
-                sigma=config.attitude_sigma,
-            )
+            AttitudeEdge(i=k, measurement_rot=measured[k], sigma=config.attitude_sigma)
             for k in range(len(keyframes))
         ]
     else:
@@ -362,3 +368,19 @@ def truth_trajectory(sequence: SequenceData, keyframes: list[Keyframe]) -> np.nd
         out[idx, :3, :3] = rpy_to_rot(*sequence.rpy[i])
         out[idx, :3, 3] = sequence.position[i]
     return out
+def _gyro_attitudes(sequence: SequenceData, keyframes: list[Keyframe]) -> list[np.ndarray]:
+    """用陀螺积分构造各关键帧姿态（初值取首帧真值姿态，对应 LIO 的 IMU 初始化）。
+
+    这是「姿态来自 IMU」的真实结构：姿态精度高（~度级），位置由 LiDAR 里程计给，
+    NHC 因此不会被航向误差污染。返回每个关键帧的旋转矩阵列表。
+    """
+    attitudes = [rpy_to_rot(*sequence.rpy[keyframes[0].imu_index])]
+    for k in range(1, len(keyframes)):
+        i0, i1 = keyframes[k - 1].imu_index, keyframes[k].imu_index
+        rot = attitudes[-1]
+        for idx in range(i0 + 1, i1 + 1):
+            dt = float(sequence.imu_time[idx] - sequence.imu_time[idx - 1])
+            omega = sequence.imu_gyr_corrected[idx]
+            rot = rot @ so3_exp(omega * dt)
+        attitudes.append(rot)
+    return attitudes

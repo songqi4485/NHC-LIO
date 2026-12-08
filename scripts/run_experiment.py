@@ -86,7 +86,8 @@ def main() -> int:
     运行根目录 = 项目根 / "runs"
     对齐方式 = "固定首帧对齐（非 Umeyama）"
     里程计来源 = "truth_noise"          # 或 "icp"；当前仿真场景 ICP 可观测性弱（见失败案例）
-    里程计注入噪声 = {"平移_m": 0.06, "旋转_rad": 0.01}
+    里程计注入噪声 = {"平移_m": 0.06, "旋转_rad": 0.002}
+    姿态先验 = {"启用": False, "来源": "gyro", "标准差_rad": 0.02}  # 姿态边当前会退化，暂关闭（见实验文档 §八）
     随机种子 = 20261208
     # =================================================================
 
@@ -142,8 +143,9 @@ def main() -> int:
         odom_noise_trans=里程计注入噪声["平移_m"],
         odom_noise_rot=里程计注入噪声["旋转_rad"],
         random_seed=随机种子,
-        attitude_sigma=0.01,
-        use_attitude_prior=False,
+        attitude_sigma=姿态先验["标准差_rad"],
+        use_attitude_prior=姿态先验["启用"],
+        attitude_source=姿态先验["来源"],
     )
 
     print("=" * 84)
@@ -239,6 +241,7 @@ def main() -> int:
                     "收敛阈值_m": ICP配置.convergence,
                 },
                 "里程计噪声": 里程计噪声,
+                "姿态先验": 姿态先验,
                 "NHC噪声": {
                     "sigma_min": NHC噪声.sigma_min,
                     "sigma_max": NHC噪声.sigma_max,
