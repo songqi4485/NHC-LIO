@@ -1,6 +1,6 @@
 {
   "dataset_name": "sim_v1_w10",
-  "git_sha": "2a052ba6c3a0a1553640f06649a1aa320a39c86d",
+  "git_sha": "f97b0277c133aa445c90327d20c3736440654c6e",
   "data_version": "sim-v1",
   "seed": 20261208,
   "windowing": {

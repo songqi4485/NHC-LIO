@@ -175,3 +175,22 @@
 - 新增 `tests/cpp/onnx_alignment.cpp` + CMake 目标：C++ 侧 ONNX Runtime 逐样本推理（未编译验证，B1）
 - 自检：用 Python 参考输出反向比对，最大误差 0.000e+00（比对器逻辑正确）
 - 全量测试 70 passed / 1 skipped
+
+## [独立审阅整改] 2026-12-08 — 物理契约、特权隔离、图表对齐与迁移断链全面修复
+
+- **仿真物理与点云修复**：
+  - `simulation/vehicle.py` / `runner.py`：统一右手系 FLU ZYX 约定（`pitch_zyx = -state.pitch`），补齐地形坡度对绝对高程速度的贡献、完整 3D 重力投影（roll/pitch）与刚体角速度映射，消除 `v_up` 标签与位置导数失配；
+  - `simulation/sensors.py`：修正 LiDAR 原点漏加地形高程、传感器系点云误用世界方向导致 `points_world` 二次旋转的硬 Bug，二分细化同步纳入障碍物求交。
+- **因子、求解器与在线特权隔离**：
+  - `factors/adaptive_noise.py` / `nhc_factor.py`：补齐 `NaN`/`Inf` 有限性拦截与负速度（倒车）有界处理；
+  - `optimization/pose_graph.py`：修复 LM 阻尼 `lam` 每轮重置 Bug，跨轮保留自适应阻尼并记录最终接受代价；
+  - `pipeline/e2e.py`：在线方案（`base`/`nhc_i`/`nhc_ii`/`nhc_iii`/`nhc_i_adaptive`）仅用首帧对准与初始静态零偏前向积分姿态，禁止读取 `t>0` 真值零偏与真值姿态；`_truth_noise_edges` 自适应权重输入改为带噪里程计边的前向 x 速度与相对航向（消除 `rel_gt` 泄漏），且不再伪报 ICP 内点率 1.0。
+- **实验、消融、可视化与迁移接口**：
+  - `scripts/run_experiment.py` / `run_ablation.py`：诚实标注模拟里程计前端、补充模型 SHA-256 与仿真批次谱系、轨迹 CSV 落盘固定首帧对齐 6DoF 与逐帧误差、消融新增“零速度+自适应”反事实对照；
+  - `scripts/make_figures.py` / `paper_figures.py`：修复图 5 跨序列混画（显式按 `sequence` 过滤）、修复图 7/8 未应用首帧对齐矩阵导致的假误差（CSV 与 `评价指标.json` 6 位一致）、图 9 改为 `nhc_iii` 估计位姿拼接并考虑雷达安装偏移；
+  - `data/__init__.py` / `data/kitti.py`：公共包改为导出真实 `KittiRawAdapter`；修复 UTC 纳秒共同时间零点、局部 ENU 米制投影、父目录标定发现及直读 OXTS `af/al/au` 与 `wf/wl/wu`；
+  - `ros2_ws/src/nhc_lio_runtime/CMakeLists.txt`、`docs/environment/ROS2环境安装手册.md`、`docs/最终复现运行手册.md`：补齐 `onnx_alignment` 安装目标、修正手册相对路径及 6 地形采集命令冲突；`scripts/check_onnx_alignment.py` 改为全测试集均匀抽样覆盖两类测试地形。
+- **全流程复跑与回归测试**：
+  - 新增 5 组核心回归测试，`pytest` 全量 **75 passed / 1 skipped**；
+  - 重跑 6 地形仿真（`sim_20261208_233245`）、数据集质检（38/38 通过）、GPU 1500 轮训练（`NHC-001_full_20261208_233616`，ORT 最大差 1.86e-9）、端到端对比（`NHC-LIO-003_20261208_234906`）、13 条目消融（`ABL-001_20261208_234931`）与 22 份论文图表；
+  - 按独立审阅报告第 6 节收紧 `最终复现验收报告.md`、`消融与敏感性分析.md` 与 `论文与工程差异清单.md` 的结论口径。

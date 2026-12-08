@@ -179,10 +179,10 @@ colcon build --symlink-install --packages-select nhc_lio_runtime \
   --cmake-args -DNHC_ENABLE_ONNX_INFERENCE=ON -DBUILD_TESTING=ON
 # 若未装 onnxruntime：sudo apt install -y libonnxruntime-dev（或从官网下载 release 解压并设 onnxruntime_DIR）
 
-# ③ 运行并比对
+# ③ 运行并比对（当前目录为 ros2_ws，仓库根为 ..）
 ./install/nhc_lio_runtime/lib/nhc_lio_runtime/onnx_alignment \
-  ../../checkpoints/nhc_net_full.onnx ../../tests/cpp/alignment_inputs.txt cpp_out.txt
-python scripts/check_onnx_alignment.py --compare cpp_out.txt
+  ../checkpoints/nhc_net_full.onnx ../tests/cpp/alignment_inputs.txt cpp_out.txt
+python3 ../scripts/check_onnx_alignment.py --compare cpp_out.txt
 ```
 
 预期末行：`数值对齐通过：最大绝对误差 = x.xxxe-07（阈值 1e-06）`。

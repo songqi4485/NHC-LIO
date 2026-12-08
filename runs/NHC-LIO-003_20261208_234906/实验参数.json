@@ -1,0 +1,57 @@
+{
+  "实验编号": "NHC-LIO-003",
+  "Git版本": "f97b0277c133aa445c90327d20c3736440654c6e",
+  "仿真批次": "sim_20261208_233245",
+  "数据集目录": "data\\processed\\sim_v1_w10",
+  "模型路径": "checkpoints\\nhc_net_full.onnx",
+  "模型SHA256": "61838fad395aeb4744521da49115143d0efbee5a6d19d2d61a2dad7d3a6130d5",
+  "序列": [
+    "SIM-rough-20261208",
+    "SIM-low_friction-20261208"
+  ],
+  "方案": [
+    "base",
+    "nhc_i",
+    "nhc_ii",
+    "nhc_iii",
+    "oracle"
+  ],
+  "关键帧步长": 1,
+  "输入窗口": 10,
+  "里程计来源": "truth_noise",
+  "里程计注入噪声": {
+    "平移_m": 0.06,
+    "旋转_rad": 0.002
+  },
+  "ICP": {
+    "体素_m": 0.8,
+    "最大迭代": 25,
+    "对应距离_m": 1.0,
+    "最少内点": 200,
+    "收敛阈值_m": 0.0001
+  },
+  "里程计噪声": {
+    "sigma_trans": 0.08,
+    "sigma_rot": 0.02,
+    "sigma_scale": 2.0
+  },
+  "姿态先验": {
+    "启用": true,
+    "来源": "gyro",
+    "标准差_rad": 0.02
+  },
+  "NHC噪声": {
+    "sigma_min": 0.05,
+    "sigma_max": 1.0,
+    "S_Y": 1.0,
+    "fixed_sigma_lat": 0.05,
+    "fixed_sigma_up": 0.05
+  },
+  "求解器": {
+    "max_iterations": 12,
+    "damping": 1e-06,
+    "tolerance": 1e-08,
+    "fd_epsilon": 1e-06
+  },
+  "随机种子": 20261208
+}
