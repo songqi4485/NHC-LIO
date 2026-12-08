@@ -37,6 +37,14 @@ else()
   message(STATUS "NHC: 未启用 ONNX Runtime 推理封装（NHC_ENABLE_ONNX_INFERENCE=OFF）")
 endif()
 
+# C++ ↔ Python ONNX 数值对齐工具（需 NHC_ENABLE_ONNX_INFERENCE=ON 且 BUILD_TESTING=ON）
+if(BUILD_TESTING AND NHC_ENABLE_ONNX_INFERENCE)
+  add_executable(onnx_alignment ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/cpp/onnx_alignment.cpp)
+  target_include_directories(onnx_alignment PRIVATE ${onnxruntime_INCLUDE_DIRS})
+  target_link_libraries(onnx_alignment ${onnxruntime_LIBRARIES})
+  message(STATUS "NHC: 已启用 C++↔Python 数值对齐工具 onnx_alignment")
+endif()
+
 install(TARGETS nhc_runtime_node
   DESTINATION lib/${PROJECT_NAME}
 )

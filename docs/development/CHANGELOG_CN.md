@@ -165,3 +165,13 @@
 - 验收矩阵：阶段 1~9 通过（阶段 9 为接口级）；C++ 编译与真实 KITTI 实测未测试（B1）；回环对比未测试
 - README 补充阶段完成情况与一键复现命令
 - 提交：验收：完成NHC-LIO全流程复现审计
+
+## [环境配套] 2026-12-08 — ROS 2 安装手册、一键脚本与 C++ 数值对齐工具
+
+- 新增 `docs/environment/ROS2环境安装手册.md`：方案对比、WSL2 装 Ubuntu 22.04、ROS 2/依赖/GTSAM 安装、编译、对齐、FAQ、回滚
+- 新增 `environment/ros2/install_ros2_humble.sh`：一键安装（支持 --mirror ustc/tuna、--skip-gtsam），含前置检查与中文日志
+- 新增 `environment/ros2/verify_environment.sh`：15 项自检（CMake/GCC/colcon/ros2/rviz2/GTSAM/PCL/Eigen/OpenCV/字体/GPU）
+- 新增 `scripts/check_onnx_alignment.py`：生成 64 组对齐样本与 Python 参考输出，并支持比对（阈值显式 1e-6）
+- 新增 `tests/cpp/onnx_alignment.cpp` + CMake 目标：C++ 侧 ONNX Runtime 逐样本推理（未编译验证，B1）
+- 自检：用 Python 参考输出反向比对，最大误差 0.000e+00（比对器逻辑正确）
+- 全量测试 70 passed / 1 skipped
