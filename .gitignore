@@ -65,14 +65,26 @@ data/synthetic/*
 !data/interim/.gitkeep
 
 # ---------------- 实验运行、检查点与结果产物 ----------------
-runs/*
+# 原则：产物不入库，但保留「参数快照 / 环境信息 / 指标 / 中文小结」等轻量级可追溯元数据
 checkpoints/*
 outputs/*
-!runs/.gitkeep
 !checkpoints/.gitkeep
-results/**/*
+
+runs/**
+!runs/**/
+!runs/.gitkeep
+!runs/**/params_snapshot.json
+!runs/**/params_resolved.yaml
+!runs/**/params_effective.yaml
+!runs/**/env.json
+!runs/**/metrics.json
+!runs/**/notes.md
+
+results/**
 !results/**/
 !results/**/.gitkeep
+!results/reports/*.md
+!results/tables/*.csv
 
 # ---------------- 模型权重与张量 ----------------
 *.pt

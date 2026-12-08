@@ -3,8 +3,10 @@
 # 目标：仓库内统一使用 LF，避免 Windows / Linux 与 ROS 2、Shell 钩子的换行差异。
 # =============================================================================
 
-# 默认：由 Git 自动判定文本文件，并统一以 LF 入库
-* text=auto
+# 默认：由 Git 自动判定文本文件，并统一以 LF 入库与检出
+# （说明：Windows 侧全局 core.autocrlf 可能为 true，此处显式 eol=lf 以覆盖，
+#   确保 Windows 与 WSL 双端工作区字节一致，避免上游快照校验和漂移）
+* text=auto eol=lf
 
 # ---------------- 源码与脚本（强制 LF） ----------------
 *.py      text eol=lf
@@ -49,6 +51,10 @@ CMakeLists.txt text eol=lf
 .gitmessage   text eol=lf
 Dockerfile    text eol=lf
 *.dockerfile  text eol=lf
+LICENSE       text eol=lf
+LICENSE.*     text eol=lf
+*.sha256      text eol=lf
+.gitkeep      text eol=lf
 
 # ---------------- 二进制文件（禁止换行转换与文本差异） ----------------
 *.png     binary
