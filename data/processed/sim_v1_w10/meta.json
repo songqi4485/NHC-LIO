@@ -1,0 +1,27 @@
+{
+  "dataset_name": "sim_v1_w10",
+  "git_sha": "2a052ba6c3a0a1553640f06649a1aa320a39c86d",
+  "data_version": "sim-v1",
+  "seed": 20261208,
+  "windowing": {
+    "window_size": 10,
+    "stride": 1,
+    "use_bias_correction": true,
+    "label_offset": 0
+  },
+  "counts": {
+    "train": 7173,
+    "val": 2391,
+    "test": 4782
+  },
+  "sequence_durations": {
+    "SIM-cross_slope-20261208": 12.0,
+    "SIM-flat-20261208": 12.0,
+    "SIM-low_friction-20261208": 12.0,
+    "SIM-rough-20261208": 12.0,
+    "SIM-slope-20261208": 12.0,
+    "SIM-speed_bump-20261208": 12.0
+  },
+  "input_layout": "[ax, ay, az, wx, wy, wz, roll, pitch, yaw]",
+  "label_layout": "[v_lat, v_up]"
+}

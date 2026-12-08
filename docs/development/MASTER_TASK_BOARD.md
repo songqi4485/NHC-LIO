@@ -40,10 +40,10 @@
 
 | 子任务 | 状态 |
 | --- | --- |
-| DatasetAdapter / SimulationAdapter / KittiRawAdapter / Rosbag2Adapter / CalibrationProvider / GroundTruthProvider / SequenceMetadata | 待执行 |
-| 仿真数据采集与结构化保存（原始数据不入 Git） | 待执行 |
-| 10×9 输入与 (v_lat,v_up) 标签生成，序列级划分 | 待执行 |
-| 数据质量检查与报告 | 待执行 |
+| DatasetAdapter / SimulationAdapter / KittiRawAdapter / Rosbag2Adapter / CalibrationProvider / GroundTruthProvider / SequenceMetadata | 通过（Simulation 实测；Kitti/Rosbag 为占位，显式 NotImplementedError，阶段九实现） |
+| 仿真数据采集与结构化保存（原始数据不入 Git） | 通过（6 序列 × 12 s，108 MB 原始数据 + 元数据） |
+| 10×9 输入与 (v_lat,v_up) 标签生成，序列级划分 | 通过（train 7173 / val 2391 / test 4782，无窗口级泄漏） |
+| 数据质量检查与报告 | 通过（38/38 项通过；发现并修复 IMU 采样抖动 → 200.0 Hz） |
 
 ## 阶段 5：NHC-Net 训练与部署
 

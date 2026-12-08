@@ -7,12 +7,13 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前阶段 | 阶段 4：数据采集、标签与统一接口（下一轮） |
+| 当前阶段 | 阶段 5：NHC-Net 训练与 ONNX 部署（下一轮） |
 | 阶段 1 | ✅ 通过（含复核） |
 | 阶段 2 | ✅ 通过（公式推导、未明确参数、源码映射、集成设计、差异表 全部完成） |
-| 阶段 3 | ✅ 通过（8 类地形 + 动力学 + IMU/LiDAR + 场景/运行器 + 3 份文档） |
-| 最近一次 Git SHA | 阶段 3 提交后更新（阶段 2 末为 `5de2fde`） |
-| 最近一次测试 | `pytest tests/python -q` → 29 passed, 1 skipped（9 项物理 + 5 项传感器/运行器） |
+| 阶段 3 | ✅ 通过（8 类地形 + 动力学 + IMU/LiDAR + 场景/运行器 + 4 份文档） |
+| 阶段 4 | ✅ 通过（统一接口 + 10×9 滑窗 + 序列级划分 + 质检 38/38） |
+| 最近一次 Git SHA | 阶段 4 提交后更新（阶段 3 末为 `2a052ba`） |
+| 最近一次测试 | `pytest tests/python -q` → 36 passed, 1 skipped |
 | 当前阻塞 | B1：无 Ubuntu/ROS 2 → C++ 编译、Gazebo、colcon 集成不可执行（见 `BLOCKERS.md`） |
 | 已确认结论 | `gtsam` 无 Windows/py3.12 轮子 → 阶段 6 求解后端按 D-003 走自研 SE(3) GN 复刻 |
 | 可用算力 | Windows + Python 3.12 + PyTorch 2.6.0+cu124（RTX 4060 8 GB，CUDA 可用） |
@@ -33,8 +34,8 @@
 
 ## 下一项自动执行任务
 
-阶段 4：统一数据接口与训练样本生成
-（`DatasetAdapter`/`SimulationAdapter`/`KittiRawAdapter`/`Rosbag2Adapter`、`SequenceMetadata`、
-10×9 滑窗与 (v_lat,v_up) 标签、序列级划分、质量检查报告），
-完成后提交 `数据：完成仿真数据采集与标签生成`。
+阶段 5：NHC-Net 实现与两档训练
+（10×9 输入；Conv 32/64/128（核 1×1、3×3、2×2）+ BN/ReLU；FC 100/50；Dropout 0.2；MSE；Adam lr=0.005；
+快速闭环档验证链路，完整档按多地形训练；ONNX 导出 + PyTorch/ONNX Runtime 数值一致性 + 推理延迟），
+完成后提交 `模型：完成NHC-Net训练与ONNX部署`。
 

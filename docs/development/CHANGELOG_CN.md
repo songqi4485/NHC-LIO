@@ -45,3 +45,13 @@
 - 完成 6 地形 × 12 s 采集（14400 IMU 样本 / 360 帧点云），低附着 v_lat 最大 1.46 m/s，减速带 v_up 最大 0.48 m/s
 - 文档：`docs/simulation/` 4 份（选型/车辆地形/传感器/采集记录）
 - 提交：`仿真：完成高保真多地形车辆仿真平台`
+
+## [阶段 4] 2026-12-08 — 数据接口、标签生成与质量检查
+
+- 新增 `data/adapters.py`：DatasetAdapter 协议、SimulationAdapter（实测）、Kitti/Rosbag 占位、校准与真值提供者
+- 新增 `data/windowing.py`：10×9 滑窗（通道顺序 [ax..az,wx..wz,roll,pitch,yaw]）与 [v_lat,v_up] 标签、训练集归一化
+- 新增 `data/quality.py`：时间戳/频率/NaN/标签范围/坐标系一致性/点云字段/划分泄漏检查
+- 新增 `data/dataset.py` 与 `scripts/build_dataset.py`：序列级划分 → 滑窗 → 落盘（train 7173 / val 2391 / test 4782）
+- 修复：IMU 采样网格抖动（166.7 Hz → 200.0 Hz）；JSON 元数据统一 LF
+- 文档 4 份：统一数据接口设计、仿真数据采集报告、标签生成与坐标系验证、数据质量检查报告
+- 提交：`数据：完成仿真数据采集与标签生成`

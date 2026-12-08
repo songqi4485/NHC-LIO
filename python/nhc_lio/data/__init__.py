@@ -1,17 +1,57 @@
 # -*- coding: utf-8 -*-
-"""数据接入子包。
+"""数据接入子包：统一数据接口、滑窗构造与质量检查。
 
-规划内容（第二阶段实现）：
+模块：
+    - ``adapters``：``DatasetAdapter`` 协议、``SimulationAdapter``、``KittiRawAdapter``/``Rosbag2Adapter`` 占位、
+      ``CalibrationProvider``、``GroundTruthProvider``；
+    - ``windowing``：``(N,10,9)`` 滑窗与 ``[v_lat,v_up]`` 标签；
+    - ``quality``：序列级质量检查与划分泄漏检查；
+    - ``dataset``：序列级划分 → 滑窗 → 归一化统计 → 落盘。
 
-- 仿真多地形数据生成器（结构化道路、坡道、弯道、起伏地形）；
-- 真实数据集适配器：KITTI（raw/odometry）、NCLT、UrbanLoco、自定义车载数据；
-- 序列级划分（train/val/test 严格按完整行驶序列隔离，禁止跨序列切片）；
-- IMU 去偏置与 $W=10$ 帧滑窗构造，输出形状 ``(N, 1, 10, 9)`` 的张量缓存；
-- 速度标签对齐与质量掩码（静止段、GPS 失锁段）。
-
-本阶段不包含任何实现，仅为工程骨架。
+纪律：
+    - 划分以**完整序列**为单位（杜绝窗口级泄漏）；
+    - 归一化统计量只由训练集计算；
+    - 本包不读取仿真器私有格式，全部经适配器。
 """
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from .adapters import (
+    CalibrationProvider,
+    DatasetAdapter,
+    GroundTruthProvider,
+    KittiRawAdapter,
+    Rosbag2Adapter,
+    SequenceData,
+    SequenceMetadata,
+    SimulationAdapter,
+)
+from .dataset import DatasetConfig, build_dataset
+from .quality import 质检配置, 检查项, check_sequence, check_split_leakage
+from .windowing import (
+    WindowingConfig,
+    apply_normalization,
+    build_windows,
+    compute_normalization,
+)
+
+__all__ = [
+    "CalibrationProvider",
+    "DatasetAdapter",
+    "DatasetConfig",
+    "GroundTruthProvider",
+    "KittiRawAdapter",
+    "Rosbag2Adapter",
+    "SequenceData",
+    "SequenceMetadata",
+    "SimulationAdapter",
+    "WindowingConfig",
+    "apply_normalization",
+    "build_dataset",
+    "build_windows",
+    "check_sequence",
+    "check_split_leakage",
+    "compute_normalization",
+    "检查项",
+    "质检配置",
+]

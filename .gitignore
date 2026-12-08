@@ -63,6 +63,12 @@ data/synthetic/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/interim/.gitkeep
+# 处理后的**轻量元数据**（划分表 / 归一化统计 / 数据集元信息 / 质检结果）入库以便追溯
+!data/processed/**/
+!data/processed/**/splits.json
+!data/processed/**/stats.json
+!data/processed/**/meta.json
+!data/processed/**/quality.json
 
 # ---------------- 实验运行、检查点与结果产物 ----------------
 # 原则：产物不入库，但保留「参数快照 / 环境信息 / 指标 / 中文小结」等轻量级可追溯元数据

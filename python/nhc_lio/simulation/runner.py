@@ -92,7 +92,10 @@ def run_scenario(
         state, telemetry = step(state, 控制, terrain, scenario.vehicle, scenario.dt)
 
         if t + 1e-9 >= 下次_imu:
-            imu_records.append(imu_sim.sample(t, telemetry.accel_body, telemetry.gyro_body))
+            # IMU 采样时刻严格落在固定网格上（t = k·period），避免因积分步长整除关系
+            # 造成「6 ms / 4 ms 交替」的时间抖动（会被质检判为频率不符）。
+            采样时刻 = 下次_imu
+            imu_records.append(imu_sim.sample(采样时刻, telemetry.accel_body, telemetry.gyro_body))
             下次_imu += imu_sim.period
             rot = _rot_from_state(state)
             v_world = rot @ np.array([state.vx, state.vy, state.vz])
@@ -102,7 +105,7 @@ def run_scenario(
             ) + state.z
             truth_rows.append(
                 [
-                    t, state.x, state.y, 绝对高程, state.roll, state.pitch, state.yaw,
+                    采样时刻, state.x, state.y, 绝对高程, state.roll, state.pitch, state.yaw,
                     v_world[0], v_world[1], v_world[2],
                     v_body[0], v_body[1], v_body[2],
                     math.hypot(state.vx, state.vy),

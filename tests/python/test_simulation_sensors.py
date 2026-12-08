@@ -147,6 +147,9 @@ def test_运行器数据一致() -> None:
 
     assert 结果.truth["time"].size > 150
     assert 结果.imu["time"].size == 结果.truth["time"].size
+    # IMU 采样必须落在严格均匀网格上（频率一致性），否则训练窗口时间语义会漂移
+    间距 = np.diff(结果.imu["time"])
+    assert np.allclose(间距, 1.0 / 200.0, atol=1e-9), f"IMU 采样非均匀：min={间距.min():.6f} max={间距.max():.6f}"
     assert np.all(np.diff(结果.truth["time"]) > 0), "真值时间必须严格递增"
     # v_lat / v_up 必须与载体系速度分量一致（由坐标变换得到，非人为置零）
     assert np.allclose(结果.truth["v_lat"], 结果.truth["velocity_body"][:, 1])
