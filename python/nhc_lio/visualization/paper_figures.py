@@ -264,8 +264,13 @@ def fig8_误差箱线(误差表: dict[str, np.ndarray], out_dir: Path, info: 图
     return _save(fig, out_dir, "图08_误差箱线图")
 
 
-def fig9_点云地图(points_world: np.ndarray, out_dir: Path, info: 图注信息) -> list[Path]:
-    """Fig.9 点云地图（全局俯视 + 局部放大），由真值位姿拼接。"""
+def fig9_点云地图(
+    points_world: np.ndarray,
+    out_dir: Path,
+    info: 图注信息,
+    拼接来源: str,
+) -> list[Path]:
+    """Fig.9 点云地图（全局俯视 + 局部放大）。"""
     import matplotlib.pyplot as plt
 
     configure_chinese_style()
@@ -286,7 +291,7 @@ def fig9_点云地图(points_world: np.ndarray, out_dir: Path, info: 图注信�
     ax.set_ylabel("y（m）")
     ax.set_title("局部放大（±25 m）")
     ax.axis("equal")
-    fig.suptitle("图 9  点云地图（真值位姿拼接，颜色=高程 m）", fontsize=12)
+    fig.suptitle(f"图 9  点云地图（{拼接来源}，颜色=高程 m）", fontsize=12)
     _footer(fig, info)
     return _save(fig, out_dir, "图09_点云地图")
 

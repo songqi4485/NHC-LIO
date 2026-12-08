@@ -37,7 +37,9 @@ def 生成样本(数据集目录: Path, 模型路径: Path, 样本数: int, 输�
     均值 = np.asarray(统计["mean"], dtype=np.float32)
     标准差 = np.asarray(统计["std"], dtype=np.float32)
 
-    x = ((测试["x"][:样本数].astype(np.float32) - 均值) / 标准差).astype(np.float32)
+    总数 = 测试["x"].shape[0]
+    索引 = np.linspace(0, 总数 - 1, min(样本数, 总数), dtype=int)
+    x = ((测试["x"][索引].astype(np.float32) - 均值) / 标准差).astype(np.float32)
     会话 = ort.InferenceSession(str(模型路径), providers=["CPUExecutionProvider"])
     输出 = 会话.run(["v_lat_vup"], {"imu_window": x[:, None, :, :]})[0]
 
@@ -66,7 +68,7 @@ def 比对(参考文件: Path, cpp文件: Path, 阈值: float) -> int:
     参考 = np.loadtxt(参考文件, dtype=float)
     cpp = np.loadtxt(cpp文件, dtype=float)
     if 参考.shape != cpp.shape:
-        print(f"错误：形状不一致 参考{cpp.shape} vs C++{参考.shape}", file=sys.stderr)
+        print(f"错误：形状不一致 参考{参考.shape} vs C++{cpp.shape}", file=sys.stderr)
         return 2
     误差 = np.abs(参考 - cpp)
     最大 = float(误差.max())

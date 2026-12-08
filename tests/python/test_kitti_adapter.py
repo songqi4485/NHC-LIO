@@ -38,7 +38,7 @@ def _造夹具(root: Path) -> Path:
     旋转 = np.array([[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]])
     _写标定(drive / "calib_imu_to_velo.txt", 旋转, np.array([0.1, -0.2, 0.3]))
 
-    雷达时刻 = [f"2011-09-26 13:02:{39 + k}.000000000" for k in range(帧数)]
+    雷达时刻 = [f"2011-09-26 13:02:39.{k * 100_000_000:09d}" for k in range(帧数)]
     (drive / "velodyne_points" / "timestamps.txt").write_text("\n".join(雷达时刻), encoding="utf-8")
 
     oxts时刻 = []
@@ -67,11 +67,13 @@ def _造夹具(root: Path) -> Path:
         数值 = np.zeros(30)
         数值[0] = 49.0 + 1e-5 * k      # lat
         数值[1] = 8.43 + 1e-5 * k      # lon
-        数值[2] = 110.0                # alt
+        数值[2] = 110.0 + 0.05 * k     # alt
         数值[3:6] = [0.01, -0.02, 0.5]  # roll, pitch, yaw
         数值[8] = 12.0                 # vf
         数值[9] = 0.25                 # vl
         数值[10] = -0.05               # vu
+        数值[14:17] = [0.4, -0.2, 9.81]   # af, al, au（OXTS 实测载体系比力）
+        数值[20:23] = [0.01, -0.02, 0.15]  # wf, wl, wu（OXTS 实测载体系角速度）
         (drive / "oxts" / "data" / f"{k:010d}.txt").write_text(
             " ".join(f"{v:.6f}" for v in 数值), encoding="utf-8"
         )
@@ -149,3 +151,34 @@ def test_OXTS字段数异常报错(tmp_path: Path) -> None:
     adapter = KittiRawAdapter(_配置(root))
     with pytest.raises(ValueError):
         adapter.load_sequence(adapter.list_sequences()[0].sequence_id)
+
+
+def test_公共导出与ENU米制和实测IMU字段(tmp_path: Path) -> None:
+    """验证 data.__init__ 导出真实类、共同时间零点、ENU 投影及 OXTS 实测 IMU 读取。"""
+    from nhc_lio.data import KittiRawAdapter as PublicKittiAdapter
+    from nhc_lio.data import KittiRawConfig as PublicKittiConfig
+
+    assert PublicKittiAdapter is KittiRawAdapter
+    assert PublicKittiConfig is KittiRawConfig
+
+    root = _造夹具(tmp_path)
+    drive = root / "2011_09_26_drive_test_sync"
+    # 把标定文件移到日期父目录（官方 KITTI Raw 布局），验证父目录回退发现
+    (drive / "calib_imu_to_velo.txt").replace(root / "calib_imu_to_velo.txt")
+    # 给点云时间戳引入 0.05 s 相位偏移（仍保持 10 Hz），验证共同时间零点保留相位差
+    雷达时刻 = [f"2011-09-26 13:02:39.{k * 100_000_000 + 50_000_000:09d}" for k in range(帧数)]
+    (drive / "velodyne_points" / "timestamps.txt").write_text("\n".join(雷达时刻), encoding="utf-8")
+
+    adapter = PublicKittiAdapter(_配置(root))
+    meta = adapter.list_sequences()[0]
+    assert meta.duration == pytest.approx(2.9, abs=1e-3)
+
+    seq = adapter.load_sequence(meta.sequence_id)
+    assert seq.lidar_time[0] - seq.imu_time[0] == pytest.approx(0.05, abs=1e-6)
+    # 局部 ENU 首帧在原点且为米制（不是原始经纬度 49.0 / 8.43）
+    assert np.allclose(seq.position[0], [0.0, 0.0, 0.0], atol=1e-9)
+    assert 0.5 < seq.position[1, 0] < 2.0 and 0.5 < seq.position[1, 1] < 2.0
+    assert seq.position[1, 2] == pytest.approx(0.05, abs=1e-6)
+    # 必须直接读取 OXTS 实测 af/al/au 与 wf/wl/wu，而非速度/姿态差分（差分在常值夹具下为 0）
+    assert np.allclose(seq.imu_acc[0], [0.4, -0.2, 9.81], atol=1e-6)
+    assert np.allclose(seq.imu_gyr[0], [0.01, -0.02, 0.15], atol=1e-6)

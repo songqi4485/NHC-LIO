@@ -195,3 +195,26 @@ def test_关闭NHC退化为里程计结果() -> None:
         max_iterations=10, damping=1e-8, tolerance=1e-12, fd_epsilon=1e-6,
     )[0]
     assert all(np.allclose(a.pos, b.pos, atol=0, rtol=0) for a, b in zip(结果1, 结果2))
+
+
+def test_非有限输入拒绝与倒车有界() -> None:
+    """NaN / Inf 必须在噪声配置、自适应计算、观测构造与残差入口被显式拒绝。"""
+    cfg = NhcNoiseConfig(
+        sigma_min=0.05, sigma_max=1.0, scale_y=1.0, fixed_sigma_lat=0.05, fixed_sigma_up=0.05
+    )
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            NhcNoiseConfig(sigma_min=bad, sigma_max=1.0, scale_y=1.0, fixed_sigma_lat=0.05, fixed_sigma_up=0.05)
+        with pytest.raises(ValueError):
+            adaptive_sigma(bad, 0.1, cfg)
+        with pytest.raises(ValueError):
+            adaptive_sigma(5.0, bad, cfg)
+        with pytest.raises(ValueError):
+            NhcObservation(time=0.0, v_lat=0.0, v_up=0.0, sigma_lat=bad, sigma_up=0.1, confidence=1.0, source="t")
+        with pytest.raises(ValueError):
+            nhc_residual(Pose(np.eye(3), np.zeros(3)), Pose(np.eye(3), np.ones(3)), bad, _观测(0.0, 0.0))
+
+    # 倒车（v_od < 0）不得让标准差跌破下界或为负
+    s_rev = adaptive_sigma(-10.0, 0.05, cfg)
+    assert cfg.sigma_min < s_rev[0] <= cfg.sigma_max
+    assert s_rev[0] == pytest.approx(adaptive_sigma(10.0, 0.05, cfg)[0])

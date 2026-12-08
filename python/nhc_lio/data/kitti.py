@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
 from .adapters import SequenceData, SequenceMetadata
+
+地球赤道半径_m = 6378137.0
 
 
 @dataclass(frozen=True)
@@ -59,19 +62,43 @@ def _read_matrix(path: Path, key: str, rows: int, cols: int) -> np.ndarray:
     raise KeyError(f"{path.name} 中未找到 {key}")
 
 
-def _timestamps(path: Path) -> list[float]:
-    """读取 UTC 时间戳文件（``YYYY-MM-DD HH:MM:SS.nnnnnnnnn``）。"""
+def _timestamps_ns(path: Path) -> np.ndarray:
+    """按 UTC 整数纳秒读取时间戳文件（``YYYY-MM-DD HH:MM:SS.nnnnnnnnn``），避免时区与微秒截断。"""
     if not path.is_file():
         raise FileNotFoundError(f"缺少时间戳文件：{path}")
-    from datetime import datetime
 
-    结果: list[float] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
+    结果: list[int] = []
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
             continue
-        时间 = datetime.strptime(line.strip()[:26], "%Y-%m-%d %H:%M:%S.%f")
-        结果.append(时间.timestamp())
-    return 结果
+        if "." in line:
+            head, frac = line.split(".", 1)
+            nanos = int(frac[:9].ljust(9, "0"))
+        else:
+            head = line
+            nanos = 0
+        dt = datetime.strptime(head, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        epoch_ns = int(dt.timestamp()) * 1_000_000_000 + nanos
+        结果.append(epoch_ns)
+    return np.asarray(结果, dtype=np.int64)
+
+
+def _geodetic_to_local_enu(lat_deg: np.ndarray, lon_deg: np.ndarray, alt_m: np.ndarray) -> np.ndarray:
+    """将 OXTS 经纬高 (deg, deg, m) 投影到以首帧为原点的局部米制 ENU（x 东、y 北、z 天）。"""
+    lat0 = math.radians(float(lat_deg[0]))
+    lon0 = math.radians(float(lon_deg[0]))
+    alt0 = float(alt_m[0])
+    scale = math.cos(lat0)
+
+    lat_rad = np.radians(lat_deg)
+    lon_rad = np.radians(lon_deg)
+    east = scale * 地球赤道半径_m * (lon_rad - lon0)
+    north = scale * 地球赤道半径_m * np.log(
+        np.tan(math.pi / 4.0 + lat_rad / 2.0) / math.tan(math.pi / 4.0 + lat0 / 2.0)
+    )
+    up = alt_m - alt0
+    return np.column_stack([east, north, up]).astype(float)
 
 
 class KittiRawAdapter:
@@ -87,10 +114,20 @@ class KittiRawAdapter:
         self._imu_to_velo = None  # 延迟加载
 
     # ---------------- 元数据 ----------------
+    def _find_calib_file(self, filename: str) -> Path:
+        """按 drive 目录优先、日期父目录兜底（官方 KITTI Raw 布局）查找标定文件。"""
+        for candidate in (self._drive_dir / filename, self._drive_dir.parent / filename):
+            if candidate.is_file():
+                return candidate
+        raise FileNotFoundError(
+            f"缺少标定文件 {filename}（已检查 {self._drive_dir} 与 {self._drive_dir.parent}）"
+        )
+
     def _calib_imu_to_velo(self) -> np.ndarray:
         if self._imu_to_velo is None:
-            旋转 = _read_matrix(self._drive_dir / "calib_imu_to_velo.txt", "R", 3, 3)
-            平移 = _read_matrix(self._drive_dir / "calib_imu_to_velo.txt", "T", 3, 1)
+            calib_path = self._find_calib_file("calib_imu_to_velo.txt")
+            旋转 = _read_matrix(calib_path, "R", 3, 3)
+            平移 = _read_matrix(calib_path, "T", 3, 1)
             矩阵 = np.eye(4)
             矩阵[:3, :3] = 旋转
             矩阵[:3, 3] = 平移.ravel()
@@ -98,6 +135,24 @@ class KittiRawAdapter:
         return self._imu_to_velo
 
     def list_sequences(self) -> list[SequenceMetadata]:
+        duration = 0.0
+        imu_rate = self._cfg.imu_rate_hz
+        lidar_rate = 1.0 / self._cfg.scan_period_s
+        oxts_ts_path = self._oxts_dir / "timestamps.txt"
+        velo_ts_path = self._velo_dir / "timestamps.txt"
+        if oxts_ts_path.is_file():
+            oxts_ns = _timestamps_ns(oxts_ts_path)
+            if oxts_ns.size >= 2:
+                duration = float((oxts_ns[-1] - oxts_ns[0]) * 1e-9)
+                dt_med = float(np.median(np.diff(oxts_ns)) * 1e-9)
+                if dt_med > 0.0:
+                    imu_rate = 1.0 / dt_med
+        if velo_ts_path.is_file():
+            velo_ns = _timestamps_ns(velo_ts_path)
+            if velo_ns.size >= 2:
+                dt_v = float(np.median(np.diff(velo_ns)) * 1e-9)
+                if dt_v > 0.0:
+                    lidar_rate = 1.0 / dt_v
         return [
             SequenceMetadata(
                 sequence_id=self._cfg.drive,
@@ -105,10 +160,10 @@ class KittiRawAdapter:
                 terrain_id="kitti_raw",
                 route_id=self._cfg.drive,
                 seed=0,
-                imu_rate_hz=self._cfg.imu_rate_hz,
-                lidar_rate_hz=1.0 / self._cfg.scan_period_s,
+                imu_rate_hz=imu_rate,
+                lidar_rate_hz=lidar_rate,
                 start_time=0.0,
-                duration=0.0,
+                duration=duration,
                 git_sha=self._cfg.git_sha,
                 data_version=self._cfg.data_version,
                 extra={"note": "KITTI Raw 适配器：接口已实现，真实数据尚未实测"},
@@ -153,32 +208,42 @@ class KittiRawAdapter:
         if sequence_id != self._cfg.drive:
             raise KeyError(f"未知序列：{sequence_id}")
 
-        雷达时刻 = np.array(_timestamps(self._velo_dir / "timestamps.txt"), dtype=float)
-        oxts时刻 = _timestamps(self._oxts_dir / "timestamps.txt")
-        if len(雷达时刻) == 0:
+        雷达时刻_ns = _timestamps_ns(self._velo_dir / "timestamps.txt")
+        oxts时刻_ns = _timestamps_ns(self._oxts_dir / "timestamps.txt")
+        if 雷达时刻_ns.size == 0:
             raise ValueError("点云时间戳为空")
+        if oxts时刻_ns.size == 0:
+            raise ValueError("OXTS 时间戳为空")
 
-        n = min(len(雷达时刻), len(oxts时刻) * 10)  # 粗略上限，最终以实际文件为准
-        雷达时刻 = 雷达时刻[:n]
-
-        imu_time = np.array(oxts时刻, dtype=float)
-        imu_time = imu_time - imu_time[0]
+        # 统一共同时间零点，保留 IMU 与 LiDAR 之间的真实相位差（禁止各自减去首帧）
+        公共零点_ns = int(min(oxts时刻_ns[0], 雷达时刻_ns[0]))
+        imu_time = (oxts时刻_ns - 公共零点_ns).astype(np.float64) * 1e-9
+        雷达时刻 = (雷达时刻_ns - 公共零点_ns).astype(np.float64) * 1e-9
 
         姿态 = []
         速度_body = []
-        位置 = []
-             # OXTS 字段索引：3-5 roll/pitch/yaw；6-8 vn/ve/vf；9-11 vl/vu/ax
-        for k in range(len(oxts时刻)):
+        经纬高 = []
+        实测加速度 = []
+        实测角速度 = []
+        旋转 = self._calib_imu_to_velo()[:3, :3]
+        # KITTI OXTS 30 字段索引：
+        #   0-2 lat/lon/alt; 3-5 roll/pitch/yaw; 8-10 vf/vl/vu;
+        #   14-16 af/al/au (载体系比力); 20-22 wf/wl/wu (载体系角速度)
+        for k in range(oxts时刻_ns.size):
             数值 = self._load_oxts(k)
+            经纬高.append([数值[0], 数值[1], 数值[2]])
             姿态.append([数值[3], 数值[4], 数值[5]])
-            原始速度 = np.array([数值[8], 数值[9], 数值[10]])  # (vf, vl, vu) 前/左/上
-            # 用 IMU→Velodyne 的旋转把速度表达在同一坐标系，并保持模长
-            旋转 = self._calib_imu_to_velo()[:3, :3]
+            原始速度 = np.array([数值[8], 数值[9], 数值[10]], dtype=float)
             速度_body.append(旋转 @ 原始速度)
-            位置.append([数值[0], 数值[1], 数值[2]])  # 原始经纬高（未做投影，仅占位）
+            实测加速度.append([数值[14], 数值[15], 数值[16]])
+            实测角速度.append([数值[20], 数值[21], 数值[22]])
 
+        经纬高数组 = np.array(经纬高, dtype=float)
+        位置_enu = _geodetic_to_local_enu(经纬高数组[:, 0], 经纬高数组[:, 1], 经纬高数组[:, 2])
         姿态 = np.array(姿态, dtype=float)
         速度_body = np.array(速度_body, dtype=float)
+        实测加速度数组 = np.array(实测加速度, dtype=float)
+        实测角速度数组 = np.array(实测角速度, dtype=float)
 
         # 点云：逐帧估算 ring/time
         点云目录 = self._velo_dir / "data"
@@ -186,8 +251,9 @@ class KittiRawAdapter:
         if 帧数 == 0:
             raise FileNotFoundError(f"点云目录为空：{点云目录}")
 
+        有效帧数 = min(帧数, int(雷达时刻.size))
         帧列表: list[dict] = []
-        for k in range(min(帧数, len(雷达时刻))):
+        for k in range(有效帧数):
             原始 = self._load_scan(点云目录 / f"{k:010d}.bin")
             ring, rel_time, 掩码 = self._ring_and_time(原始)
             xyz = 原始[掩码, :3].astype(np.float32)
@@ -201,23 +267,16 @@ class KittiRawAdapter:
                 }
             )
 
-        # 姿态插值到点云帧（最近邻），并取对应体速度
-        帧时刻 = 雷达时刻 - 雷达时刻[0]
-        索引 = np.clip(np.searchsorted(imu_time, 帧时刻, side="right") - 1, 0, len(imu_time) - 1)
-
-        lidar_time = np.array(帧时刻[: len(帧列表)], dtype=float)
-        对齐姿态 = 姿态[索引[: len(帧列表)]]
-        对齐速度 = 速度_body[索引[: len(帧列表)]]
+        lidar_time = np.array(雷达时刻[: len(帧列表)], dtype=float)
 
         return SequenceData(
             metadata=self.list_sequences()[0],
             imu_time=imu_time,
-            # KITTI 无原始加速度计的 100 Hz 同步加速度（见文档），此处用速度差分近似并标注为派生量
-            imu_acc=np.gradient(速度_body, axis=0) / max(float(np.median(np.diff(imu_time))), 1e-6),
-            imu_gyr=np.gradient(姿态, axis=0) / max(float(np.median(np.diff(imu_time))), 1e-6),
+            imu_acc=实测加速度数组,
+            imu_gyr=实测角速度数组,
             imu_bias=np.zeros((len(imu_time), 6)),
             rpy=姿态,
-            position=np.array(位置, dtype=float),
+            position=位置_enu,
             velocity_body=速度_body,
             v_lat=速度_body[:, 1],
             v_up=速度_body[:, 2],

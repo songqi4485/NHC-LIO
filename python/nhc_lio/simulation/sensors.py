@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..geometry.se3 import rpy_to_rot
 from .terrain import TerrainField
 from .vehicle import VehicleState
 
@@ -139,17 +140,8 @@ class LidarFrame:
 
 
 def _rotation_from_state(state: VehicleState) -> np.ndarray:
-    """由车辆姿态构造载体系→世界系旋转（ZYX）。"""
-    cr, sr = math.cos(state.roll), math.sin(state.roll)
-    cp, sp = math.cos(state.pitch), math.sin(state.pitch)
-    cy, sy = math.cos(state.yaw), math.sin(state.yaw)
-    return np.array(
-        [
-            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-            [-sp, cp * sr, cp * cr],
-        ]
-    )
+    """由车辆姿态构造载体系→世界系旋转（标准右手系 FLU ZYX：pitch_zyx = -state.pitch）。"""
+    return rpy_to_rot(state.roll, -state.pitch, state.yaw)
 
 
 class LidarSimulator:
@@ -184,9 +176,13 @@ class LidarSimulator:
         return 1.0 / self._p.scan_rate_hz
 
     def scan(self, state: VehicleState, time: float, rng: np.random.Generator) -> LidarFrame:
-        """对当前位姿生成一帧点云。"""
+        """对当前位姿生成一帧点云（瞬时快照模型，rel_time 按方位角线性生成以兼容 LIO-SAM 接口）。"""
         rot = _rotation_from_state(state)
-        origin = np.array([state.x, state.y, state.z], float) + rot @ np.array(self._mount.offset_xyz, float)
+        ground_z = float(self._terrain.height(np.array([state.x]), np.array([state.y]))[0])
+        origin = (
+            np.array([state.x, state.y, ground_z + state.z], dtype=float)
+            + rot @ np.array(self._mount.offset_xyz, dtype=float)
+        )
 
         方向世界 = self._dir_body @ rot.T  # (N,3)
 
@@ -222,7 +218,10 @@ class LidarSimulator:
                 mid = 0.5 * (lo + hi)
                 pts = origin + 方向世界[有效] * mid[:, None]
                 h = self._terrain.height(pts[:, 0], pts[:, 1])
-                above = pts[:, 2] > h
+                hit = pts[:, 2] <= h
+                if self._terrain.obstacles is not None:
+                    hit |= self._terrain.obstacles.inside(pts[:, 0], pts[:, 1], pts[:, 2])
+                above = ~hit
                 lo = np.where(above, mid, lo)
                 hi = np.where(above, hi, mid)
             距离[有效] = 0.5 * (lo + hi)
@@ -237,8 +236,9 @@ class LidarSimulator:
         rel = 距离_保留 / max(self._p.range_max, 1e-6)  # 归一化距离，用于强度衰减
         强度 = np.clip(0.6 * self._cos_incidence_hint[保留] + 0.4 * np.exp(-3.0 * rel), 0.0, 1.0)
 
-        方向 = 方向世界[保留]
-        points = 方向 * 距离_保留[:, None]
+        # 传感器局部系点坐标必须使用局部方向 self._dir_body（而非世界方向 方向世界），
+        # 再通过 points @ rot.T + origin 变换到世界系，杜绝二次旋转错误。
+        points = self._dir_body[保留] * 距离_保留[:, None]
         # 强度叠加少量噪声
         强度 = np.clip(强度 + rng.normal(0.0, 0.01, 强度.size), 0.0, 1.0)
 

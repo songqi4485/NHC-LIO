@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -78,13 +79,15 @@ def main() -> int:
         ("仅横向_net自适应", "nhc_iii", "lat", None),
         ("仅垂向_net自适应", "nhc_iii", "up", None),
         ("横+垂_net自适应", "nhc_iii", "both", None),
+        ("零速度_自适应S_Y_1.0", "nhc_i_adaptive", "both", None),
         ("固定噪声_0.02", "nhc_ii", "both", replace(基准噪声, fixed_sigma_lat=0.02, fixed_sigma_up=0.02)),
         ("固定噪声_0.05", "nhc_ii", "both", replace(基准噪声, fixed_sigma_lat=0.05, fixed_sigma_up=0.05)),
         ("固定噪声_0.10", "nhc_ii", "both", replace(基准噪声, fixed_sigma_lat=0.10, fixed_sigma_up=0.10)),
         ("固定噪声_0.20", "nhc_ii", "both", replace(基准噪声, fixed_sigma_lat=0.20, fixed_sigma_up=0.20)),
         ("自适应S_Y_0.5", "nhc_iii", "both", replace(基准噪声, scale_y=0.5)),
         ("自适应S_Y_2.0", "nhc_iii", "both", replace(基准噪声, scale_y=2.0)),
-        ("Oracle上限", "oracle", "both", None),
+        ("零速度_自适应S_Y_2.0", "nhc_i_adaptive", "both", replace(基准噪声, scale_y=2.0)),
+        ("区间真值观测对照", "oracle", "both", None),
     ]
     运行根目录 = 项目根 / "runs"
     随机种子 = 20261208
@@ -160,10 +163,44 @@ def main() -> int:
             )
 
     总耗时 = time.perf_counter() - 总开始
+    模型哈希 = hashlib.sha256(模型路径.read_bytes()).hexdigest()
     (运行目录 / "消融指标.json").write_text(
-        json.dumps({"实验编号": 实验编号, "Git版本": _git_sha(), "数据类型": "物理仿真（非 KITTI）",
-                    "前端": "模拟里程计（真值相对位姿+噪声）", "结果": 结果, "总耗时_s": 总耗时},
-                   ensure_ascii=False, indent=2),
+        json.dumps(
+            {
+                "实验编号": 实验编号,
+                "Git版本": _git_sha(),
+                "仿真批次": 批次[-1].name,
+                "模型文件": 模型路径.name,
+                "模型SHA256": 模型哈希,
+                "数据类型": "物理仿真（非 KITTI）",
+                "前端": "模拟里程计（真值相对位姿+噪声；非 LIO-SAM、非 ICP）",
+                "结果": 结果,
+                "总耗时_s": 总耗时,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (运行目录 / "实验参数.json").write_text(
+        json.dumps(
+            {
+                "实验编号": 实验编号,
+                "Git版本": _git_sha(),
+                "仿真批次": 批次[-1].name,
+                "模型路径": str(模型路径.relative_to(项目根)),
+                "模型SHA256": 模型哈希,
+                "序列": 序列列表,
+                "消融条目": [row[0] for row in 消融表],
+                "里程计噪声": 里程计噪声,
+                "里程计注入": 里程计注入,
+                "姿态先验": 姿态先验,
+                "求解器": 求解器,
+                "随机种子": 随机种子,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
     print("-" * 92)

@@ -49,12 +49,18 @@ class NhcObservation:
     source: str          # net / oracle / zero
 
     def __post_init__(self) -> None:
+        if not np.isfinite(self.time):
+            raise ValueError(f"NHC 观测时间戳必须有限：{self.time}")
         if not (np.isfinite(self.v_lat) and np.isfinite(self.v_up)):
             raise ValueError("NHC 观测速度必须有限")
+        if not (np.isfinite(self.sigma_lat) and np.isfinite(self.sigma_up)):
+            raise ValueError(
+                f"NHC 噪声标准差必须有限：σ_lat={self.sigma_lat}, σ_up={self.sigma_up}"
+            )
         if self.sigma_lat <= 0.0 or self.sigma_up <= 0.0:
             raise ValueError(f"NHC 噪声必须为正：σ_lat={self.sigma_lat}, σ_up={self.sigma_up}")
-        if not (0.0 <= self.confidence <= 1.0):
-            raise ValueError(f"置信度必须位于 [0,1]：{self.confidence}")
+        if not np.isfinite(self.confidence) or not (0.0 <= self.confidence <= 1.0):
+            raise ValueError(f"置信度必须为有限值且位于 [0,1]：{self.confidence}")
 
 
 def nhc_residual(
@@ -64,8 +70,8 @@ def nhc_residual(
     observation: NhcObservation,
 ) -> np.ndarray:
     """计算 2 维 NHC 残差。"""
-    if tau <= 0.0:
-        raise ValueError(f"时间间隔必须为正：{tau}")
+    if not np.isfinite(tau) or tau <= 0.0:
+        raise ValueError(f"时间间隔必须为有限正数：{tau}")
     d = pose_j.pos - pose_i.pos
     u = pose_i.rot.T @ d
     predicted = SELECT_LAT_UP @ u / tau
@@ -79,8 +85,8 @@ def nhc_jacobians(
     tau: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """返回 ``(J_i, J_j)``，形状均为 (2, 6)，列顺序 ``[θ(3), ρ(3)]``。"""
-    if tau <= 0.0:
-        raise ValueError(f"时间间隔必须为正：{tau}")
+    if not np.isfinite(tau) or tau <= 0.0:
+        raise ValueError(f"时间间隔必须为有限正数：{tau}")
     d = pose_j.pos - pose_i.pos
     u = pose_i.rot.T @ d
 
@@ -121,5 +127,9 @@ def numeric_jacobians(
 
 
 def information_matrix(observation: NhcObservation) -> np.ndarray:
-    """2×2 信息矩阵（对角，σ 为标准差）。"""
-    return np.diag([1.0 / observation.sigma_lat**2, 1.0 / observation.sigma_up**2])
+    """2×2 信息矩阵（对角，σ 为有限正标准差，严格正定）。"""
+    w_lat = 1.0 / (float(observation.sigma_lat) ** 2)
+    w_up = 1.0 / (float(observation.sigma_up) ** 2)
+    if not (np.isfinite(w_lat) and np.isfinite(w_up) and w_lat > 0.0 and w_up > 0.0):
+        raise ValueError(f"信息矩阵退化或非有限：w=({w_lat}, {w_up})")
+    return np.diag([w_lat, w_up])

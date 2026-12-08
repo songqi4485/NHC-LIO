@@ -104,8 +104,11 @@ def solve(
     n = len(poses)
     if n == 0:
         raise ValueError("位姿图为空")
+    if not np.isfinite(damping) or damping <= 0.0:
+        raise ValueError(f"初始阻尼 damping 必须为有限正数：{damping}")
     prior = poses[graph.prior_index]
     history: list[float] = []
+    lam = float(damping)  # 跨轮保留 LM 阻尼，避免接受步长后被每轮重置
 
     for iteration in range(max_iterations):
         rows: list[int] = []
@@ -208,9 +211,9 @@ def solve(
                 acc += float((rr @ rr) / edge.sigma**2)
             return acc
 
-        lam = damping
         accepted = False
         step_norm = float("inf")
+        accepted_cost = total_cost
         for _ in range(max_retries if use_lm else 1):
             delta = spla.spsolve(h + lam * sparse.eye(6 * n, format="csc"), rhs)
             if not np.all(np.isfinite(delta)):
@@ -219,12 +222,14 @@ def solve(
             if not use_lm:
                 poses = candidate
                 step_norm = float(np.linalg.norm(delta))
+                accepted_cost = _cost(candidate)
                 accepted = True
                 break
             new_cost = _cost(candidate)
             if new_cost <= total_cost:  # 接受
                 poses = candidate
                 step_norm = float(np.linalg.norm(delta))
+                accepted_cost = new_cost
                 lam = max(lam * lm_decrease, 1e-9)
                 accepted = True
                 break
@@ -236,8 +241,9 @@ def solve(
             break
 
         if verbose:
-            print(f"    第 {iteration + 1} 轮：残差平方和 {total_cost:.6e}")
-        if step_norm < tolerance:
+            print(f"    第 {iteration + 1} 轮：残差平方和 {total_cost:.6e} -> {accepted_cost:.6e}（λ={lam:.2e}）")
+        if step_norm < tolerance or iteration == max_iterations - 1:
+            history.append(accepted_cost)
             break
 
     return poses, history

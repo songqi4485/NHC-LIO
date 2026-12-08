@@ -86,12 +86,42 @@ def build_keyframes(sequence: SequenceData, config: PipelineConfig) -> list[Keyf
     return frames
 
 
-def _imu_window(sequence: SequenceData, end_index: int, window: int) -> np.ndarray:
-    """取 ``end_index`` 结尾的 window×9 特征（去偏置）。"""
+def _online_imu_streams(sequence: SequenceData) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """构造无逐时真值特权的在线 IMU 特征流（加速度、角速度、陀螺积分姿态）。
+
+    策略：
+        - 仅使用初始静态标定零偏 ``imu_bias[0]`` 与首帧初始对准姿态 ``rpy[0]``，
+          不读取任何 ``t > 0`` 的逐时真实零偏随机游走或真实姿态；
+        - 姿态由去初始零偏的陀螺测量前向积分得到，符合真实车载 LIO 在线运行契约。
+    """
+    init_acc_bias = sequence.imu_bias[0, :3]
+    init_gyr_bias = sequence.imu_bias[0, 3:]
+    acc_est = sequence.imu_acc - init_acc_bias
+    gyr_est = sequence.imu_gyr - init_gyr_bias
+
+    n = sequence.size
+    rpy_est = np.zeros((n, 3), dtype=float)
+    rot = rpy_to_rot(*sequence.rpy[0])
+    rpy_est[0] = rot_to_rpy(rot)
+    for idx in range(1, n):
+        dt = float(sequence.imu_time[idx] - sequence.imu_time[idx - 1])
+        rot = rot @ so3_exp(gyr_est[idx] * dt)
+        rpy_est[idx] = rot_to_rpy(rot)
+    return acc_est, gyr_est, rpy_est
+
+
+def _imu_window(
+    acc_stream: np.ndarray,
+    gyr_stream: np.ndarray,
+    rpy_stream: np.ndarray,
+    end_index: int,
+    window: int,
+) -> np.ndarray:
+    """取 ``end_index`` 结尾的 window×9 在线特征窗口。"""
     start = max(end_index - window + 1, 0)
-    acc = sequence.imu_acc_corrected[start : end_index + 1]
-    gyr = sequence.imu_gyr_corrected[start : end_index + 1]
-    rpy = sequence.rpy[start : end_index + 1]
+    acc = acc_stream[start : end_index + 1]
+    gyr = gyr_stream[start : end_index + 1]
+    rpy = rpy_stream[start : end_index + 1]
     if acc.shape[0] < window:  # 前段不足时前向填充
         pad = window - acc.shape[0]
         acc = np.vstack([np.repeat(acc[:1], pad, axis=0), acc])
@@ -142,16 +172,18 @@ def _odometry_edges(
             )
         )
         yaw_delta = abs(float(rot_to_rpy(rel.rot)[2]))
+        forward_speed = max(0.0, float(rel.pos[0]) / max(tk, 1e-6))
         diagnostics.append(
             {
                 "keyframe": k,
+                "前端类型": "icp",
                 "时间_s": float(keyframes[k].time),
                 "tau_s": float(tk),
                 "ICP内点率": float(inlier_ratio),
                 "ICP平均残差_m": float(residual),
                 "位移_m": float(np.linalg.norm(rel.pos)),
                 "航向变化_rad": yaw_delta,
-                "v_od_mps": float(np.linalg.norm(rel.pos) / max(tk, 1e-6)),
+                "v_od_mps": forward_speed,
             }
         )
     return edges, poses, diagnostics
@@ -159,14 +191,15 @@ def _odometry_edges(
 
 def _nhc_edges(
     variant: str,
-    sequence: SequenceData,
+    online_imu: tuple[np.ndarray, np.ndarray, np.ndarray],
     keyframes: list[Keyframe],
     odom_diag: list[dict],
     config: PipelineConfig,
     predictor: NhcOnnxPredictor | None,
     truth_poses: np.ndarray | None = None,
 ) -> list[NhcEdge]:
-    """按方案构造 NHC 边。"""
+    """按方案构造 NHC 边（在线方案禁止读取逐时真值）。"""
+    acc_stream, gyr_stream, rpy_stream = online_imu
     edges: list[NhcEdge] = []
     for k in range(1, len(keyframes)):
         tau = keyframes[k].time - keyframes[k - 1].time
@@ -183,10 +216,17 @@ def _nhc_edges(
                 sigma_lat=config.noise.fixed_sigma_lat, sigma_up=config.noise.fixed_sigma_up,
                 confidence=1.0, source="zero",
             )
+        elif variant == "nhc_i_adaptive":
+            sigma_lat, sigma_up = adaptive_sigma(v_od, dda, config.noise)
+            obs = NhcObservation(
+                time=keyframes[k].time, v_lat=0.0, v_up=0.0,
+                sigma_lat=sigma_lat, sigma_up=sigma_up,
+                confidence=1.0, source="zero_adaptive",
+            )
         elif variant in ("nhc_ii", "nhc_iii"):
             if predictor is None:
                 raise ValueError(f"方案 {variant} 需要 NHC-Net 预测器")
-            window = _imu_window(sequence, keyframes[k].imu_index, config.imu_window)
+            window = _imu_window(acc_stream, gyr_stream, rpy_stream, keyframes[k].imu_index, config.imu_window)
             v_lat, v_up = predictor.predict(window)
             if variant == "nhc_ii":
                 sigma_lat, sigma_up = config.noise.fixed_sigma_lat, config.noise.fixed_sigma_up
@@ -258,16 +298,18 @@ def _truth_noise_edges(
                 sigma=(config.odom_sigma_rot,) * 3 + (config.odom_sigma_trans,) * 3,
             )
         )
+        # 诊断与自适应噪声输入必须严格取自**带噪里程计边 noisy**，禁止泄漏无噪真值 rel_gt
         diagnostics.append(
             {
                 "keyframe": j,
+                "前端类型": "truth_noise",
                 "时间_s": float(keyframes[j].time),
                 "tau_s": float(tau),
-                "ICP内点率": 1.0,
-                "ICP平均残差_m": 0.0,
-                "位移_m": float(np.linalg.norm(rel_gt.pos)),
-                "航向变化_rad": abs(float(rot_to_rpy(rel_gt.rot)[2])),
-                "v_od_mps": float(np.linalg.norm(rel_gt.pos) / max(tau, 1e-6)),
+                "ICP内点率": None,
+                "ICP平均残差_m": None,
+                "位移_m": float(np.linalg.norm(noisy.pos)),
+                "航向变化_rad": abs(float(rot_to_rpy(noisy.rot)[2])),
+                "v_od_mps": max(0.0, float(noisy.pos[0]) / max(tau, 1e-6)),
             }
         )
     return edges, poses, diagnostics
@@ -311,15 +353,23 @@ def run_variant(
     # 关键：把真值变换到「图初始化帧」（首帧为单位阵）。否则绝对姿态/速度观测与世界系真值错配，
     # 在 σ 很小的姿态边下会把整条轨迹拖偏（曾出现 40 m 级退化）。
     truth_local = np.einsum("ij,njk->nik", np.linalg.inv(truth_poses[0]), truth_poses)
-    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor, truth_local)
+    online_imu = _online_imu_streams(sequence)
+    nhc_edges = _nhc_edges(
+        variant,
+        online_imu,
+        keyframes,
+        diagnostics,
+        config,
+        predictor,
+        truth_local if variant == "oracle" else None,
+    )
 
-    # 姿态观测（模拟 IMU 定向）：仅在显式开启时注入。默认关闭，
-    # 因为「用真值姿态+噪声」会给图提供绝对定向，属强假设，需在报告中单独说明。
+    # 姿态观测（模拟 IMU 定向）：仅在显式开启时注入。
     r0t = truth_poses[0][:3, :3]
     if config.use_attitude_prior:
         if config.attitude_source == "gyro":
-            # 陀螺姿态在「世界系」下积分，注入前变换到图初始化帧
-            measured = [r0t.T @ R for R in _gyro_attitudes(sequence, keyframes)]
+            # 陀螺姿态仅使用初始对准与初始静态零偏积分（无逐时真值特权），注入前变换到图初始化帧
+            measured = [r0t.T @ R for R in _gyro_attitudes(sequence, keyframes, online_imu[1])]
         elif config.attitude_source == "truth_noise":
             rng_att = np.random.default_rng(config.random_seed + 7)
             measured = [
@@ -386,19 +436,23 @@ def truth_trajectory(sequence: SequenceData, keyframes: list[Keyframe]) -> np.nd
         out[idx, :3, :3] = rpy_to_rot(*sequence.rpy[i])
         out[idx, :3, 3] = sequence.position[i]
     return out
-def _gyro_attitudes(sequence: SequenceData, keyframes: list[Keyframe]) -> list[np.ndarray]:
-    """用陀螺积分构造各关键帧姿态（初值取首帧真值姿态，对应 LIO 的 IMU 初始化）。
+def _gyro_attitudes(
+    sequence: SequenceData,
+    keyframes: list[Keyframe],
+    gyr_est: np.ndarray | None = None,
+) -> list[np.ndarray]:
+    """用陀螺积分构造各关键帧姿态（初值取首帧对准姿态，仅减去初始静态零偏）。
 
-    这是「姿态来自 IMU」的真实结构：姿态精度高（~度级），位置由 LiDAR 里程计给，
-    NHC 因此不会被航向误差污染。返回每个关键帧的旋转矩阵列表。
+    无逐时真值零偏特权：仅减去 ``imu_bias[0, 3:]``（对应静止标定），符合在线运行契约。
     """
+    gyr = gyr_est if gyr_est is not None else (sequence.imu_gyr - sequence.imu_bias[0, 3:])
     attitudes = [rpy_to_rot(*sequence.rpy[keyframes[0].imu_index])]
     for k in range(1, len(keyframes)):
         i0, i1 = keyframes[k - 1].imu_index, keyframes[k].imu_index
         rot = attitudes[-1]
         for idx in range(i0 + 1, i1 + 1):
             dt = float(sequence.imu_time[idx] - sequence.imu_time[idx - 1])
-            omega = sequence.imu_gyr_corrected[idx]
+            omega = gyr[idx]
             rot = rot @ so3_exp(omega * dt)
         attitudes.append(rot)
     return attitudes

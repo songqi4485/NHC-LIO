@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..geometry.se3 import rpy_to_rot
 from .scenarios import ScenarioConfig, track_control
 from .sensors import ImuSample, ImuSimulator, LidarSimulator
 from .terrain import TerrainField
@@ -41,16 +42,8 @@ class SimulationResult:
 
 
 def _rot_from_state(state: VehicleState) -> np.ndarray:
-    cr, sr = math.cos(state.roll), math.sin(state.roll)
-    cp, sp = math.cos(state.pitch), math.sin(state.pitch)
-    cy, sy = math.cos(state.yaw), math.sin(state.yaw)
-    return np.array(
-        [
-            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-            [-sp, cp * sr, cp * cr],
-        ]
-    )
+    """由车辆状态构造标准右手系 FLU（ZYX）旋转矩阵：pitch_zyx = -state.pitch。"""
+    return rpy_to_rot(state.roll, -state.pitch, state.yaw)
 
 
 def run_scenario(
@@ -98,17 +91,19 @@ def run_scenario(
             imu_records.append(imu_sim.sample(采样时刻, telemetry.accel_body, telemetry.gyro_body))
             下次_imu += imu_sim.period
             rot = _rot_from_state(state)
-            v_world = rot @ np.array([state.vx, state.vy, state.vz])
+            # 世界系速度直接取自与绝对位置一致的运动学导数 (dx/dt, dy/dt, d(h+z)/dt)
+            v_world = np.array(telemetry.speed_world, dtype=float)
             v_body = rot.T @ v_world
             绝对高程 = float(
                 terrain.height(np.array([state.x]), np.array([state.y]))[0]
             ) + state.z
+            pitch_zyx = -state.pitch
             truth_rows.append(
                 [
-                    采样时刻, state.x, state.y, 绝对高程, state.roll, state.pitch, state.yaw,
+                    采样时刻, state.x, state.y, 绝对高程, state.roll, pitch_zyx, state.yaw,
                     v_world[0], v_world[1], v_world[2],
                     v_body[0], v_body[1], v_body[2],
-                    math.hypot(state.vx, state.vy),
+                    float(np.linalg.norm(v_world)),
                 ]
             )
 

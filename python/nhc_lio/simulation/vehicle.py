@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..geometry.se3 import rpy_to_rot
 from .terrain import TerrainField
 
 重力加速度 = 9.80665
@@ -229,8 +230,10 @@ def step(
     yaw_rate_new = state.yaw_rate + yaw_ddot * dt
     yaw_new = state.yaw + yaw_rate_new * dt
 
-    x_new = state.x + (vx_new * math.cos(yaw_new) - vy_new * math.sin(yaw_new)) * dt
-    y_new = state.y + (vx_new * math.sin(yaw_new) + vy_new * math.cos(yaw_new)) * dt
+    vx_world_new = vx_new * math.cos(yaw_new) - vy_new * math.sin(yaw_new)
+    vy_world_new = vx_new * math.sin(yaw_new) + vy_new * math.cos(yaw_new)
+    x_new = state.x + vx_world_new * dt
+    y_new = state.y + vy_world_new * dt
 
     # ---- 垂向与侧倾积分 ----
     vz_new = state.vz + z_ddot * dt
@@ -251,28 +254,34 @@ def step(
         roll=roll_new, roll_rate=roll_rate_new,
     )
 
-    # ---- IMU 合成量（比力 = R^T(a_world - g_world)）----
-    a_world = np.array(
-        [
-            ax * math.cos(yaw_new) - ay * math.sin(yaw_new),
-            ax * math.sin(yaw_new) + ay * math.cos(yaw_new),
-            z_ddot,
-        ]
-    )
-    rot_yaw = np.array(
-        [
-            [math.cos(yaw_new), -math.sin(yaw_new), 0.0],
-            [math.sin(yaw_new), math.cos(yaw_new), 0.0],
-            [0.0, 0.0, 1.0],
-        ]
-    )
-    specific_force = rot_yaw.T @ (a_world + np.array([0.0, 0.0, 重力加速度]))
+    # ---- 统一 3D 运动学与 IMU 合成量 ----
+    # 绝对高程 z_abs = h(x,y) + z，故世界系垂向速度必须包含地形坡度贡献 dh/dt + vz
+    vz_world_prev = float(gx_cg[0]) * vx_world + float(gy_cg[0]) * vy_world + state.vz
+    gx_new, gy_new = terrain.gradient(np.array([x_new]), np.array([y_new]))
+    vz_world_new = float(gx_new[0]) * vx_world_new + float(gy_new[0]) * vy_world_new + vz_new
+
+    v_world_prev = np.array([vx_world, vy_world, vz_world_prev], dtype=float)
+    v_world_new = np.array([vx_world_new, vy_world_new, vz_world_new], dtype=float)
+    a_world = (v_world_new - v_world_prev) / dt
+
+    # 右手系 FLU（x 前、y 左、z 上）ZYX 欧拉角：绕 +y 左轴正转对应低头，故 pitch_zyx = -state.pitch
+    pitch_zyx = -pitch_new
+    pitch_rate_zyx = -pitch_rate_new
+    rot_body_to_world = rpy_to_rot(roll_new, pitch_zyx, yaw_new)
+    specific_force = rot_body_to_world.T @ (a_world + np.array([0.0, 0.0, 重力加速度]))
+
+    # 欧拉角导数 → 刚体载体系角速度 ω_B = vee(R^T R_dot)
+    sr, cr = math.sin(roll_new), math.cos(roll_new)
+    sp, cp = math.sin(pitch_zyx), math.cos(pitch_zyx)
+    omega_x = roll_rate_new - sp * yaw_rate_new
+    omega_y = cr * pitch_rate_zyx + sr * cp * yaw_rate_new
+    omega_z = -sr * pitch_rate_zyx + cr * cp * yaw_rate_new
 
     telemetry = Telemetry(
         accel_body=(float(specific_force[0]), float(specific_force[1]), float(specific_force[2])),
-        gyro_body=(float(roll_rate_new), float(pitch_rate_new), float(yaw_rate_new)),
-        speed=float(math.hypot(vx_new, vy_new)),
-        speed_world=(float(vx_world), float(vy_world), float(vz_new)),
+        gyro_body=(float(omega_x), float(omega_y), float(omega_z)),
+        speed=float(np.linalg.norm(v_world_new)),
+        speed_world=(float(vx_world_new), float(vy_world_new), float(vz_world_new)),
         slip_angle_front=float(alpha_f),
         slip_angle_rear=float(alpha_r),
         normal_force_front=float(Fz_f),

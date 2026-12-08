@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -33,17 +34,32 @@ class NhcNoiseConfig:
     fixed_sigma_up: float     # 固定噪声模式的垂向 σ（NHC-LIO-II）
 
     def __post_init__(self) -> None:
+        for name, val in (
+            ("sigma_min", self.sigma_min),
+            ("sigma_max", self.sigma_max),
+            ("scale_y", self.scale_y),
+            ("fixed_sigma_lat", self.fixed_sigma_lat),
+            ("fixed_sigma_up", self.fixed_sigma_up),
+        ):
+            if not math.isfinite(val):
+                raise ValueError(f"NHC 噪声配置参数 {name} 必须为有限值，实际为 {val}")
         if self.sigma_min <= 0.0:
             raise ValueError("σ_min 必须为正，否则信息矩阵奇异")
         if self.sigma_max < self.sigma_min:
             raise ValueError("σ_max 必须≥ σ_min")
         if self.scale_y <= 0.0:
             raise ValueError("自适应尺度 S_Y 必须为正")
+        if self.fixed_sigma_lat <= 0.0 or self.fixed_sigma_up <= 0.0:
+            raise ValueError("固定噪声标准差 fixed_sigma_lat / fixed_sigma_up 必须为正")
 
 
 def adaptive_sigma(v_od: float, delta_heading: float, config: NhcNoiseConfig) -> tuple[float, float]:
     """按论文式 (16) + 上下限截断计算 ``(σ_lat, σ_up)``。"""
-    raw = v_od * abs(delta_heading) * config.scale_y
+    if not (math.isfinite(v_od) and math.isfinite(delta_heading)):
+        raise ValueError(
+            f"自适应噪声输入必须为有限值：v_od={v_od}, delta_heading={delta_heading}"
+        )
+    raw = abs(float(v_od)) * abs(float(delta_heading)) * config.scale_y
     sigma = min(max(config.sigma_min + raw, config.sigma_min), config.sigma_max)
     return sigma, sigma
 

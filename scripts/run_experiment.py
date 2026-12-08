@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import subprocess
 import sys
@@ -30,7 +31,9 @@ import numpy as np
 sys.path.insert(0, str(项目根 / "python"))
 
 from nhc_lio.data.adapters import SimulationAdapter  # noqa: E402
+from nhc_lio.evaluation import metrics  # noqa: E402
 from nhc_lio.factors.adaptive_noise import NhcNoiseConfig  # noqa: E402
+from nhc_lio.geometry.se3 import rot_to_rpy  # noqa: E402
 from nhc_lio.models.onnx_infer import NhcOnnxPredictor, OnnxPredictorConfig  # noqa: E402
 from nhc_lio.pipeline.e2e import (  # noqa: E402
     PipelineConfig,
@@ -175,11 +178,19 @@ def main() -> int:
         t0 = time.perf_counter()
         prepared = prepare_odometry(keyframes, config, sequence, truth)
         里程计耗时 = time.perf_counter() - t0
-        内点率 = np.array([d["ICP内点率"] for d in prepared[2]])
-        print(
-            f"  ICP 里程计：耗时 {里程计耗时:.1f} s，内点率均值 {内点率.mean():.3f}，"
-            f"最小 {内点率.min():.3f}"
-        )
+        if 里程计来源 == "icp":
+            内点率 = np.array([d["ICP内点率"] for d in prepared[2]], dtype=float)
+            内点率均值: float | None = float(内点率.mean())
+            print(
+                f"  ICP 里程计：耗时 {里程计耗时:.1f} s，内点率均值 {内点率均值:.3f}，"
+                f"最小 {float(内点率.min()):.3f}"
+            )
+        else:
+            内点率均值 = None
+            print(
+                f"  模拟里程计（truth_noise）：耗时 {里程计耗时:.2f} s，"
+                f"注噪 平移={里程计注入噪声['平移_m']} m / 旋转={里程计注入噪声['旋转_rad']} rad（非 ICP）"
+            )
 
         for 方案 in args.variants:
             t1 = time.perf_counter()
@@ -191,12 +202,25 @@ def main() -> int:
                 f"RPE平移 {m['RPE_平移_RMSE']:6.3f} m | 漂移 {m['单位距离漂移_m_per_m'] * 100:5.2f}% | "
                 f"NHC因子 {m['NHC因子数']:>3} | {耗时:.1f} s"
             )
+            对齐位姿 = metrics.fixed_first_alignment(结果["poses"], truth)
             轨迹文件 = 运行目录 / "轨迹" / f"{序列ID}_{方案}.csv"
             with 轨迹文件.open("w", newline="", encoding="utf-8") as fh:
                 writer = csv.writer(fh)
-                writer.writerow(["时间_s", "x_m", "y_m", "z_m"])
-                for t, pose in zip(结果["times"], 结果["poses"]):
-                    writer.writerow([f"{t:.6f}", f"{pose[0, 3]:.6f}", f"{pose[1, 3]:.6f}", f"{pose[2, 3]:.6f}"])
+                writer.writerow(["时间_s", "x_m", "y_m", "z_m", "roll_rad", "pitch_rad", "yaw_rad", "平移误差_m"])
+                for t, pose, err_i in zip(结果["times"], 对齐位姿, 结果["平移误差序列"]):
+                    r, p, y = rot_to_rpy(pose[:3, :3])
+                    writer.writerow(
+                        [
+                            f"{t:.6f}",
+                            f"{pose[0, 3]:.6f}",
+                            f"{pose[1, 3]:.6f}",
+                            f"{pose[2, 3]:.6f}",
+                            f"{r:.6f}",
+                            f"{p:.6f}",
+                            f"{y:.6f}",
+                            f"{float(err_i):.6f}",
+                        ]
+                    )
             全部结果.append(
                 {
                     "sequence": 序列ID,
@@ -204,19 +228,29 @@ def main() -> int:
                     "metrics": {k: v for k, v in m.items()},
                     "耗时_s": 耗时,
                     "轨迹文件": str(轨迹文件.relative_to(运行目录)),
-                    "ICP内点率均值": float(内点率.mean()),
+                    "ICP内点率均值": 内点率均值,
                 }
             )
 
     总耗时 = time.perf_counter() - 总开始
+    前端说明 = (
+        "Python 点到点 ICP（替代 LIO-SAM 前端）"
+        if 里程计来源 == "icp"
+        else "模拟里程计（真值相对位姿 + 注入噪声；非 LIO-SAM、非 ICP）"
+    )
+    模型哈希 = hashlib.sha256(模型路径.read_bytes()).hexdigest()
     (运行目录 / "评价指标.json").write_text(
         json.dumps(
             {
                 "实验编号": 实验编号,
                 "Git版本": _git_sha(),
+                "仿真批次": 批次[-1].name,
+                "模型文件": 模型路径.name,
+                "模型SHA256": 模型哈希,
                 "数据类型": "物理仿真（非 KITTI）",
-                "前端": "Python 点到点 ICP（替代 LIO-SAM 前端）",
-                "对齐方式": "固定首帧对齐（非 Umeyama）",
+                "前端": 前端说明,
+                "里程计来源": 里程计来源,
+                "对齐方式": 对齐方式,
                 "回环": "关闭（单序列无闭合）",
                 "结果": 全部结果,
                 "总耗时_s": 总耗时,
@@ -230,10 +264,17 @@ def main() -> int:
         json.dumps(
             {
                 "实验编号": 实验编号,
+                "Git版本": _git_sha(),
+                "仿真批次": 批次[-1].name,
+                "数据集目录": str(数据集目录.relative_to(项目根)),
+                "模型路径": str(模型路径.relative_to(项目根)),
+                "模型SHA256": 模型哈希,
                 "序列": args.sequences,
                 "方案": args.variants,
                 "关键帧步长": 关键帧步长,
                 "输入窗口": 输入窗口,
+                "里程计来源": 里程计来源,
+                "里程计注入噪声": 里程计注入噪声,
                 "ICP": {
                     "体素_m": ICP配置.voxel_size,
                     "最大迭代": ICP配置.max_iterations,

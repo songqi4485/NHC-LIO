@@ -20,13 +20,13 @@ from .adapters import (
     CalibrationProvider,
     DatasetAdapter,
     GroundTruthProvider,
-    KittiRawAdapter,
     Rosbag2Adapter,
     SequenceData,
     SequenceMetadata,
     SimulationAdapter,
 )
 from .dataset import DatasetConfig, build_dataset
+from .kitti import KittiRawAdapter, KittiRawConfig
 from .quality import 质检配置, 检查项, check_sequence, check_split_leakage
 from .windowing import (
     WindowingConfig,
@@ -41,6 +41,7 @@ __all__ = [
     "DatasetConfig",
     "GroundTruthProvider",
     "KittiRawAdapter",
+    "KittiRawConfig",
     "Rosbag2Adapter",
     "SequenceData",
     "SequenceMetadata",

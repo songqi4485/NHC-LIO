@@ -158,3 +158,88 @@ def test_运行器数据一致() -> None:
     for key in ("sequence_id", "terrain_key", "seed", "imu_rate_hz", "lidar_scans", "vehicle"):
         assert key in 结果.meta
     assert len(结果.lidar_frames) >= 1
+
+
+def test_激光雷达斜坡姿态坐标无双旋转且落于地形() -> None:
+    """非零位姿/高程/斜坡下：points 为传感器局部系，points_world 严格命中地形表面。"""
+    from nhc_lio.geometry.se3 import rpy_to_rot
+    from nhc_lio.simulation.terrain import FrictionField, SlopeTerrain, TerrainField
+
+    斜坡 = TerrainField(
+        components=(SlopeTerrain(grade=0.10, heading_rad=0.0),),
+        friction_field=FrictionField(nominal=0.9, patches=()),
+        description="10% 解析斜坡",
+    )
+    无噪雷达 = LidarParams(
+        n_scans=16, horizontal_fov_deg=360.0, vertical_min_deg=-24.8, vertical_max_deg=2.0,
+        horizontal_samples=60, scan_rate_hz=10.0, range_min=1.0, range_max=40.0,
+        range_noise_std=0.0, dropout_prob=0.0, beam_step=0.5, refine_iterations=10,
+    )
+    mount = SensorMount(offset_xyz=(0.0, 0.0, 1.75), time_offset=0.0)
+    sim = LidarSimulator(无噪雷达, mount, 斜坡)
+    状态 = VehicleState(
+        x=30.0, y=5.0, yaw=0.7, vx=8.0, vy=0.0, yaw_rate=0.0,
+        z=0.02, vz=0.0, pitch=0.10, pitch_rate=0.0, roll=0.05, roll_rate=0.0,
+    )
+    frame = sim.scan(状态, time=1.0, rng=np.random.default_rng(42))
+    assert frame.points.shape[0] > 50
+
+    rot = rpy_to_rot(状态.roll, -状态.pitch, 状态.yaw)
+    ground_z = float(斜坡.height(np.array([状态.x]), np.array([状态.y]))[0])
+    origin = np.array([状态.x, 状态.y, ground_z + 状态.z]) + rot @ np.array(mount.offset_xyz)
+
+    # 传感器系点经一次外参旋转加平移必须精确等于 points_world
+    reconstructed_world = frame.points @ rot.T + origin
+    assert np.allclose(reconstructed_world, frame.points_world, atol=1e-9)
+
+    # 世界系命中点必须严格落在斜坡表面（此前缺地形高程+双旋转会偏出数米）
+    expected_h = 斜坡.height(frame.points_world[:, 0], frame.points_world[:, 1])
+    assert float(np.max(np.abs(frame.points_world[:, 2] - expected_h))) < 1e-2
+
+
+def test_仿真速度标签与位置导数及重力投影一致() -> None:
+    """坡道/起伏地形下：R^T (dp/dt) 与 truth_velocity_body 一致，且比力含俯仰重力分量。"""
+    from nhc_lio.geometry.se3 import rpy_to_rot, so3_exp
+
+    坡道 = build_terrain_catalog().get("slope")
+    场景 = ScenarioConfig(
+        sequence_id="UT-SLOPE",
+        terrain_key="slope",
+        route=build_routes()["straight"],
+        duration=2.0,
+        initial_speed=8.0,
+        dt=0.002,
+        seed=19,
+        vehicle=_vehicle(),
+        controller=ControllerParams(
+            lookahead=8.0, max_lateral_accel=2.2, max_speed=10.0, min_speed=3.0,
+            speed_kp=0.9, throttle_gain=1.2, brake_gain=1.0, wheelbase=2.6,
+        ),
+        imu=_imu(200.0),
+        lidar=_lidar(),
+        sensor_mount=SensorMount(offset_xyz=(0.0, 0.0, 1.75), time_offset=0.0),
+        lidar_subsample=10,
+    )
+    结果 = run_scenario(场景, 坡道, verbose=False, progress_every=10.0)
+
+    t = 结果.truth["time"]
+    pos = 结果.truth["position"]
+    rpy = 结果.truth["rpy"]
+    v_body = 结果.truth["velocity_body"]
+
+    # 1) 位置中央差分旋入载体系必须与保存的 velocity_body 闭合
+    dp_dt = np.gradient(pos, t, axis=0)
+    v_body_from_pos = np.array([rpy_to_rot(*rpy[k]).T @ dp_dt[k] for k in range(len(t))])
+    rms_err = np.sqrt(np.mean((v_body_from_pos[5:-5] - v_body[5:-5]) ** 2, axis=0))
+    assert float(rms_err[1]) < 0.03 and float(rms_err[2]) < 0.03, f"速度与位置导数不一致：{rms_err}"
+
+    # 2) 上坡段（pitch_zyx < 0）真实比力 x 分量必含 +g*sin(slope) 投影（> 0.3 m/s²）
+    assert float(结果.imu["accel_true"][50:, 0].mean()) > 0.3
+
+    # 3) 真实陀螺前向积分必须与保存的 truth_rpy 闭合
+    rot = rpy_to_rot(*rpy[0])
+    for k in range(1, len(t)):
+        dt_k = float(t[k] - t[k - 1])
+        rot = rot @ so3_exp(结果.imu["gyro_true"][k] * dt_k)
+    rot_err = np.linalg.norm(rot.T @ rpy_to_rot(*rpy[-1]) - np.eye(3))
+    assert float(rot_err) < 0.02, f"陀螺积分与真值姿态偏差过大：{rot_err}"

@@ -42,7 +42,10 @@ if(BUILD_TESTING AND NHC_ENABLE_ONNX_INFERENCE)
   add_executable(onnx_alignment ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/cpp/onnx_alignment.cpp)
   target_include_directories(onnx_alignment PRIVATE ${onnxruntime_INCLUDE_DIRS})
   target_link_libraries(onnx_alignment ${onnxruntime_LIBRARIES})
-  message(STATUS "NHC: 已启用 C++↔Python 数值对齐工具 onnx_alignment")
+  install(TARGETS onnx_alignment
+    DESTINATION lib/${PROJECT_NAME}
+  )
+  message(STATUS "NHC: 已启用并安装 C++↔Python 数值对齐工具 onnx_alignment")
 endif()
 
 install(TARGETS nhc_runtime_node
