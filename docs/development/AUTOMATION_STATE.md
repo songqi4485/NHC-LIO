@@ -17,7 +17,7 @@
 | 阶段 7 | ⚠️ 部分通过（链路打通、τ/LM 已修；NHC 仍未显优势，姿态边退化 → 见 B5 与实验文档 §八） |
 | 最近一次 Git SHA | 阶段 6 提交后更新（阶段 5 末为 `068af09`） |
 | 最近一次测试 | `pytest tests/python -q` → 60 passed, 1 skipped |
-| 当前阻塞 | B1：无 Ubuntu/ROS 2 → C++ 编译、Gazebo、colcon 集成不可执行（见 `BLOCKERS.md`） |
+| 当前阻塞 | B1：无 Ubuntu/ROS 2（C++/Gazebo 不可执行）；B5：NHC 端到端未显优势、姿态边退化（阶段 7 未收敛） |
 | 已确认结论 | `gtsam` 无 Windows/py3.12 轮子 → 阶段 6 求解后端按 D-003 走自研 SE(3) GN 复刻 |
 | 可用算力 | Windows + Python 3.12 + PyTorch 2.6.0+cu124（RTX 4060 8 GB，CUDA 可用） |
 | 论文原文 | `docs/paper/NHC-LIO_...pdf`（11 页）+ 提取文本（本地派生，不入库） |
