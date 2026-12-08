@@ -146,6 +146,7 @@ def main() -> int:
         attitude_sigma=姿态先验["标准差_rad"],
         use_attitude_prior=姿态先验["启用"],
         attitude_source=姿态先验["来源"],
+        nhc_axes="both",
     )
 
     print("=" * 84)

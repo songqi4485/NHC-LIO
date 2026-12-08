@@ -59,6 +59,7 @@ class PipelineConfig:
     attitude_sigma: float               # 姿态观测标准差（模拟 IMU 定向，rad）
     use_attitude_prior: bool           # 是否注入姿态观测（默认关闭：当前实验仅用里程计 + NHC）
     attitude_source: str               # `gyro`（陀螺积分，贴近 LIO）或 `truth_noise`
+    nhc_axes: str                      # `both` / `lat` / `up`：消融用（另一轴噪声置极大等价于无约束）
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,18 @@ def _nhc_edges(
             )
         else:
             raise ValueError(f"未知方案：{variant}")
+        if config.nhc_axes == "lat":       # 仅横向约束：垂向噪声设极大
+            obs = NhcObservation(
+                time=obs.time, v_lat=obs.v_lat, v_up=obs.v_up,
+                sigma_lat=obs.sigma_lat, sigma_up=1e6, confidence=obs.confidence, source=obs.source,
+            )
+        elif config.nhc_axes == "up":      # 仅垂向约束：横向噪声设极大
+            obs = NhcObservation(
+                time=obs.time, v_lat=obs.v_lat, v_up=obs.v_up,
+                sigma_lat=1e6, sigma_up=obs.sigma_up, confidence=obs.confidence, source=obs.source,
+            )
+        elif config.nhc_axes != "both":
+            raise ValueError(f"未知约束轴：{config.nhc_axes}")
         edges.append(NhcEdge(i=k - 1, j=k, tau=float(tau), observation=obs))
     return edges
 
