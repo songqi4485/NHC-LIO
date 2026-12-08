@@ -33,3 +33,15 @@
 - 修复轮胎侧向力符号（Fy=-μFz·sin(C·atan(Bα))），消除转弯发散；修复后轴地形梯度误用前轴的问题
 - gtsam 在 Windows/py3.12 无轮子 → 阶段 6 采用自研 SE(3) GN 复刻（D-003 生效）
 - 提交：`仿真: 实现高保真车辆动力学与多地形高程场内核`
+
+## [阶段 3] 2026-12-08 — 高保真多地形仿真平台
+
+- 新增 `simulation/sensors.py`：IMU（200 Hz，白噪声/零偏随机游走/饱和）+ 64 线 LiDAR（光线步进 + 二分，ring 与逐点相对时间）
+- 新增 `simulation/scenarios.py`：8 类地形目录、三条路线、纯跟踪 + 曲率限速控制器、场景配置
+- 新增 `simulation/runner.py`：物理循环、真值与标签（绝对高程、体坐标 v_lat/v_up）、npz/meta/CSV 落盘
+- 新增 `scripts/run_simulation.py`：`main()` 中显式配置全部仿真参数，中文进度与统计表
+- 新增 `tests/python/test_simulation_sensors.py`（5 项）：LiDAR 字段合法性、IMU 采样率与噪声、运行器一致性
+- 修复 4 个物理缺陷：轮胎侧向力符号、后轴梯度误用、垂向基准（绝对高程）、悬架阻尼误用绝对地形变化率
+- 完成 6 地形 × 12 s 采集（14400 IMU 样本 / 360 帧点云），低附着 v_lat 最大 1.46 m/s，减速带 v_up 最大 0.48 m/s
+- 文档：`docs/simulation/` 4 份（选型/车辆地形/传感器/采集记录）
+- 提交：`仿真：完成高保真多地形车辆仿真平台`

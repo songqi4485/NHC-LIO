@@ -7,11 +7,12 @@
 
 | 项 | 值 |
 | --- | --- |
-| 当前阶段 | 阶段 3：高保真多地形仿真平台（进行中：动力学/地形内核已完成） |
+| 当前阶段 | 阶段 4：数据采集、标签与统一接口（下一轮） |
 | 阶段 1 | ✅ 通过（含复核） |
 | 阶段 2 | ✅ 通过（公式推导、未明确参数、源码映射、集成设计、差异表 全部完成） |
-| 最近一次 Git SHA | 本轮仿真内核提交后更新（阶段 2 末为 `5de2fde`） |
-| 最近一次测试 | `pytest tests/python -q` → 24 passed, 1 skipped（含 9 项物理一致性测试） |
+| 阶段 3 | ✅ 通过（8 类地形 + 动力学 + IMU/LiDAR + 场景/运行器 + 3 份文档） |
+| 最近一次 Git SHA | 阶段 3 提交后更新（阶段 2 末为 `5de2fde`） |
+| 最近一次测试 | `pytest tests/python -q` → 29 passed, 1 skipped（9 项物理 + 5 项传感器/运行器） |
 | 当前阻塞 | B1：无 Ubuntu/ROS 2 → C++ 编译、Gazebo、colcon 集成不可执行（见 `BLOCKERS.md`） |
 | 已确认结论 | `gtsam` 无 Windows/py3.12 轮子 → 阶段 6 求解后端按 D-003 走自研 SE(3) GN 复刻 |
 | 可用算力 | Windows + Python 3.12 + PyTorch 2.6.0+cu124（RTX 4060 8 GB，CUDA 可用） |
@@ -27,15 +28,13 @@
 
 ## 未完成（按优先级）
 
-1. 阶段 3 仿真平台（Gazebo 阻塞 → 按 DECISION_LOG D-002 走 Python 高保真动力学）。
-2. 阶段 4 数据接口与采集；阶段 5 NHC-Net 训练 + ONNX；阶段 6 NHC 因子与自适应噪声；
+1. 阶段 4 数据接口与采集；阶段 5 NHC-Net 训练 + ONNX；阶段 6 NHC 因子与自适应噪声；
    阶段 7 端到端实验；阶段 8 Fig.1~11；阶段 9 KITTI 适配器；阶段 10 审计。
 
 ## 下一项自动执行任务
 
-阶段 3 第二步：实现传感器合成与场景序列
-（`sensors.py`：IMU 噪声/零偏/随机游走 + 多线 LiDAR 的 ring/逐点相对时间；
-`scenarios.py`：≥4 类地形路线与随机种子；`runner.py` + `scripts/run_simulation.py::main()`：
-按场景跑仿真、落盘真值与 rosbag 兼容数据、中文进度输出），随后补 3 份仿真文档并提交
-`仿真：完成高保真多地形车辆仿真平台`。
+阶段 4：统一数据接口与训练样本生成
+（`DatasetAdapter`/`SimulationAdapter`/`KittiRawAdapter`/`Rosbag2Adapter`、`SequenceMetadata`、
+10×9 滑窗与 (v_lat,v_up) 标签、序列级划分、质量检查报告），
+完成后提交 `数据：完成仿真数据采集与标签生成`。
 

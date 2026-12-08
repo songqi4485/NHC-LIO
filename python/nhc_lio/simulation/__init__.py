@@ -22,15 +22,36 @@ from .terrain import (
     TerrainField,
 )
 from .vehicle import Control, Telemetry, VehicleParams, VehicleState, curvature_steering, step
+from .sensors import ImuParams, ImuSample, ImuSimulator, LidarFrame, LidarParams, LidarSimulator, SensorMount
+from .scenarios import (
+    ControllerParams,
+    Route,
+    ScenarioConfig,
+    build_routes,
+    build_terrain_catalog,
+    track_control,
+)
+from .runner import SimulationResult, run_scenario, save_result
 
 __all__ = [
     "CompositeTerrain",
     "Control",
+    "ControllerParams",
     "CrossSlopeTerrain",
     "FlatTerrain",
     "FrictionField",
+    "ImuParams",
+    "ImuSample",
+    "ImuSimulator",
     "IrregularTerrain",
+    "LidarFrame",
+    "LidarParams",
+    "LidarSimulator",
     "RoughTerrain",
+    "Route",
+    "ScenarioConfig",
+    "SensorMount",
+    "SimulationResult",
     "SlopeTerrain",
     "SpeedBumpTerrain",
     "Telemetry",
@@ -38,6 +59,11 @@ __all__ = [
     "TerrainField",
     "VehicleParams",
     "VehicleState",
+    "build_routes",
+    "build_terrain_catalog",
     "curvature_steering",
+    "run_scenario",
+    "save_result",
     "step",
+    "track_control",
 ]

@@ -31,10 +31,10 @@
 | 仿真平台选型 | Gazebo 可行性结论 + 备选方案 | 通过（Gazebo 阻塞 → DECISION_LOG D-002 采用 Python 动力学） |
 | 车辆动力学 | 含侧滑/垂向动态的物理模型，非脚本轨迹 | 通过（动态自行车 + Pacejka + 悬架，9 项物理测试） |
 | 地形库 | ≥4 类地形（平/坡/横坡/减速带/起伏/低附着/复合） | 通过（已实现 8 类，含解析梯度） |
-| 传感器 | LiDAR ring+逐点时间 / IMU 噪声零偏 | 待执行 |
-| 真值与标签 | 世界系位姿/速度 → 车体系 v_lat/v_up | 待执行 |
-| 场景序列与元数据 | sequence_id/terrain_id/seed/SHA 全记录 | 待执行 |
-| 仿真文档 | 3 份中文文档 | 待执行 |
+| 传感器 | LiDAR ring+逐点时间 / IMU 噪声零偏 | 通过（sensors.py，5 项测试） |
+| 真值与标签 | 世界系位姿/速度 → 车体系 v_lat/v_up | 通过（绝对高程 + 体坐标变换，低附着 v_lat 达 1.46 m/s） |
+| 场景序列与元数据 | sequence_id/terrain_id/seed/SHA 全记录 | 通过（scenarios.py + unner.py + un_simulation.py） |
+| 仿真文档 | 3 份中文文档 | 通过（选型/车辆地形/传感器） |
 
 ## 阶段 4：数据采集、标签与统一接口
 

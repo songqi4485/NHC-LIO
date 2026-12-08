@@ -166,6 +166,8 @@ def test_坡道俯仰与高程一致() -> None:
     assert 状态.x > 20.0
     assert abs(状态.pitch - math.atan(坡度)) < 0.02, f"俯仰角与坡度不符：{状态.pitch:.4f}"
     assert abs(高程 - 坡度 * 状态.x) < 0.05
+    # 恒定坡度下车身升沉应回到静态平衡附近（相对高程基准正确性的回归项）
+    assert abs(状态.z) < 0.05, f"坡道上车身升沉异常：z={状态.z:.4f} m"
 
 
 def test_摩擦圆与法向力() -> None:

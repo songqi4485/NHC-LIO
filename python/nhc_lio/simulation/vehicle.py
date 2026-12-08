@@ -148,18 +148,33 @@ def step(
     mu_f = float(terrain.friction(np.array([前轴位置[0]]), np.array([前轴位置[1]]))[0])
     mu_r = float(terrain.friction(np.array([后轴位置[0]]), np.array([后轴位置[1]]))[0])
 
-    # ---- 垂向：悬架激励（地形高程 - 车身安装点高度）----
-    车身前安装点 = state.z + a_ * math.sin(state.pitch)
-    车身后安装点 = state.z - b_ * math.sin(state.pitch)
-    前压缩 = h_f - 车身前安装点
-    后压缩 = h_r - 车身后安装点
+    # ---- 垂向：悬架激励 ----
+    # 车身升沉 z 定义为「相对静态平衡的偏差」，因此压缩量必须用**相对高程差**
+    # （前/后轴地形高程 − 质心处地形高程），否则坡道上会出现巨大的常值压缩量，
+    # 导致车身被“顶起”到与地形高程同量级的错误状态。
+    h_cg = float(terrain.height(np.array([state.x]), np.array([state.y]))[0])
+    # 地形基准俯仰（前/后轴高差决定），车身俯仰以它为基准做「相对俯仰」，
+    # 否则坡道上会残留恒定俯仰偏差并因 a≠b 产生虚假的净垂向力（导致升沉缓慢漂移）。
+    基准俯仰 = math.atan2(h_f - h_r, L)
+    相对俯仰 = state.pitch - 基准俯仰
+    车身前安装点 = state.z + a_ * math.sin(相对俯仰)
+    车身后安装点 = state.z - b_ * math.sin(相对俯仰)
+    前压缩 = (h_f - h_cg) - 基准俯仰 * a_ - 车身前安装点
+    后压缩 = (h_r - h_cg) + 基准俯仰 * b_ - 车身后安装点
 
     gx_f, gy_f = terrain.gradient(np.array([前轴位置[0]]), np.array([前轴位置[1]]))
     gx_r, gy_r = terrain.gradient(np.array([后轴位置[0]]), np.array([后轴位置[1]]))
+    gx_cg, gy_cg = terrain.gradient(np.array([state.x]), np.array([state.y]))
     vx_world = state.vx * cos_yaw - state.vy * sin_yaw
     vy_world = state.vx * sin_yaw + state.vy * cos_yaw
-    dh_f = float(gx_f[0]) * vx_world + float(gy_f[0]) * vy_world
-    dh_r = float(gx_r[0]) * vx_world + float(gy_r[0]) * vy_world
+    # 悬架激励率取「轴处相对高程」的变化率：dh/dt[(h_f - h_cg)]，
+    # 这样恒定坡度下车身随地形整体抬升不产生虚假阻尼力（否则升沉会持续漂移）。
+    dh_f = (float(gx_f[0]) - float(gx_cg[0])) * vx_world + (
+        float(gy_f[0]) - float(gy_cg[0])
+    ) * vy_world
+    dh_r = (float(gx_r[0]) - float(gx_cg[0])) * vx_world + (
+        float(gy_r[0]) - float(gy_cg[0])
+    ) * vy_world
 
     前悬架力 = params.suspension_stiffness_front * 前压缩 + params.suspension_damping_front * (
         dh_f - (state.vz + a_ * state.pitch_rate)
