@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>nhc_lio_interfaces</name>
+  <version>0.1.0</version>
+  <description>NHC-LIO 自定义消息接口（NHC 观测 / 运行状态），用于 runtime 节点与 LIO-SAM 因子图之间的数据传递</description>
+
+  <maintainer email="2216969969@qq.com">NHC-LIO 复现项目</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
+  <depend>std_msgs</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

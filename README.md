@@ -149,13 +149,14 @@ ros2 launch nhc_lio_runtime experiment.launch.py params_file:=runs/run_<ts>/para
 | Git 仓库正常 | ✅ | `main` 分支，历史完整，无远端 |
 | 中文提交检查生效 | ✅ | 临时仓库 3 用例（中文通过 / 英文拒绝 / 类型拒绝） |
 | 项目目录结构完整 | ✅ | 35 个目录 + 占位文件，`pytest` 结构测试通过 |
+| Python / C++ 工程骨架 | ✅ | `python/nhc_lio`（6 个包 + 中文绘图样式模块）可导入；`nhc_lio_interfaces`（msg + 构建脚本）与 `nhc_lio_runtime`（节点源码 + launch）静态校验通过 |
 | LIO-SAM 版本固定 | ✅ | SHA 校验 + 36 条 SHA-256 清单 |
 | 许可证完整保留 | ✅ | `ros2_ws/src/lio_sam/LICENSE` 原样 |
 | 环境检测报告 | ✅ | `docs/environment/环境检测报告.md` |
 | 技术架构报告 | ✅ | `docs/design/系统技术架构.md` |
 | 改造点分析 | ✅ | `docs/design/LIO-SAM源码改造点分析.md` |
 | KITTI 适配方案 | ✅ | `docs/data/KITTI数据可行性评估.md` |
-| 工程测试 | ⚠️ 部分 | Python/Git 全通过（9 passed / 1 skipped），C++/ROS 2 因环境缺失阻塞并已记录 |
+| 工程测试 | ⚠️ 部分 | Python/Git 全通过（15 passed / 1 skipped），C++/ROS 2 因环境缺失阻塞并已记录 |
 | README 完整 | ✅ | 本文件 |
 | 报告全中文 | ✅ | 全部 7 份阶段文档 |
 
