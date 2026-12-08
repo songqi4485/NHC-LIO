@@ -68,3 +68,15 @@
 - 新增 `tests/python/test_nhc_net.py`（7 项）；全量 43 passed / 1 skipped
 - 文档 2 份：NHC-Net 网络与训练说明、ONNX 部署与一致性验证
 - 提交：`模型：完成NHC-Net训练与ONNX部署`
+
+## [阶段 6] 2026-12-08 — NHC 因子与自适应噪声
+
+- 新增 `factors/nhc_factor.py`：2 维残差 + 解析雅可比（右扰动 [θ,ρ] 约定），含中心差分数值雅可比对照
+- 新增 `factors/adaptive_noise.py`：σ = clip(σ_min + v_od·|Δd_a|·S_Y, σ_min, σ_max)，三种方案与 Oracle 噪声定义
+- 新增 `optimization/pose_graph.py`：SE(3) 位姿图 Gauss-Newton（稀疏正规方程，D-003 复刻），里程计 + NHC + 先验
+- 新增 `geometry/se3.retract`：统一 [θ,ρ] 局部坐标到 se3_exp 的 [ρ,θ] 换序（修复雅可比列错位缺陷）
+- 新增 `lio_sam/include/lio_sam/nhc_factor.hpp`（新增文件，未修改上游；GTSAM 因子 + 内部差分雅可比）
+- 新增 `docs/algorithm/` 2 份：NHC 因子与自适应噪声、集成补丁说明（补丁未应用，待 B1）
+- 测试 17 项全部通过：7 类几何 + 60 组随机雅可比误差 <1e-8；噪声上下界；求解器收敛/抑漂/退化
+- 全量测试 60 passed / 1 skipped；上游快照校验仍通过
+- 提交：`算法：完成NHC因子与自适应噪声实现`

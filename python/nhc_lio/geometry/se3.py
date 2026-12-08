@@ -152,3 +152,16 @@ def se3_log(pose: Pose) -> np.ndarray:
     theta_hat = hat(theta)
     v_inv = np.eye(3) - 0.5 * theta_hat + (coef / angle**2) * (theta_hat @ theta_hat)
     return np.concatenate([v_inv @ pose.pos, theta])
+def retract(pose: "Pose", xi: np.ndarray) -> "Pose":
+    """右扰动：``T ∘ Exp(ξ)``，其中 ``ξ = [θ(3), ρ(3)]``（角在前、平移在后）。
+
+    本工程因子的局部坐标统一采用该顺序（与 GTSAM ``Pose3`` 的 [ω; v] 语义一致），
+    而 :func:`se3_exp` 内部使用 ``[ρ; θ]``（先平移后旋转），故此处显式换序，
+    避免两套顺序混用导致雅可比列错位。
+    """
+    x = np.asarray(xi, dtype=float)
+    if x.size != 6:
+        raise ValueError(f"局部坐标维度应为 6，实际 {x.size}")
+    theta = x[:3]
+    rho = x[3:]
+    return pose.compose(se3_exp(np.concatenate([rho, theta])))
