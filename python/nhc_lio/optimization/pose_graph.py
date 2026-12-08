@@ -22,7 +22,7 @@ import scipy.sparse as sparse
 import scipy.sparse.linalg as spla
 
 from ..factors.nhc_factor import NhcObservation, nhc_jacobians, nhc_residual
-from ..geometry.se3 import Pose, retract, se3_log
+from ..geometry.se3 import Pose, retract, se3_log, so3_log
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,7 @@ class PoseGraph:
     poses: list[Pose]
     odom_edges: list[OdomEdge] = field(default_factory=list)
     nhc_edges: list[NhcEdge] = field(default_factory=list)
+    attitude_edges: list[AttitudeEdge] = field(default_factory=list)
     prior_index: int = 0
     prior_sigma: tuple[float, float, float, float, float, float] = (1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4)
 
@@ -89,8 +90,16 @@ def solve(
     tolerance: float,
     fd_epsilon: float,
     verbose: bool = False,
+    use_lm: bool = True,
+    lm_increase: float = 10.0,
+    lm_decrease: float = 0.3,
+    max_retries: int = 6,
 ) -> tuple[list[Pose], list[float]]:
-    """Gauss-Newton 求解，返回 (优化位姿, 每轮残差平方和)。"""
+    """Levenberg–Marquardt / Gauss-Newton 求解，返回 (优化位姿, 每轮残差平方和)。
+
+    ``use_lm=True`` 时启用阻尼自适应与步长接受判据（拒绝则增大 λ 重试），
+    可避免 NHC 观测幅值较大时因步长过大而发散。
+    """
     poses = list(graph.poses)
     n = len(poses)
     if n == 0:
@@ -164,19 +173,83 @@ def solve(
             w = np.array([1.0 / edge.observation.sigma_lat**2, 1.0 / edge.observation.sigma_up**2])
             _accumulate(edge.i, edge.j, jac_i, jac_j, r, w)
 
+        # 姿态观测边
+        for edge in graph.attitude_edges:
+            pose_i = poses[edge.i]
+            r_att = attitude_residual(pose_i, edge.measurement_rot)
+            jac_att = np.zeros((3, 6))
+            for kk in range(3):
+                delta = np.zeros(6)
+                delta[kk] = fd_epsilon
+                jac_att[:, kk] = (
+                    attitude_residual(retract(pose_i, delta), edge.measurement_rot)
+                    - attitude_residual(retract(pose_i, -delta), edge.measurement_rot)
+                ) / (2.0 * fd_epsilon)
+            w_att = np.full(3, 1.0 / edge.sigma**2)
+            _accumulate(edge.i, edge.i, jac_att, jac_att, r_att, w_att)
+
         history.append(total_cost)
         h = sparse.coo_matrix((vals, (rows, cols)), shape=(6 * n, 6 * n)).tocsc()
-        h = h + damping * sparse.eye(6 * n, format="csc")
-        delta = spla.spsolve(h, rhs)
-        if not np.all(np.isfinite(delta)):
-            raise RuntimeError("Gauss-Newton 求解出现非有限值（数值发散）")
 
-        for idx in range(n):
-            poses[idx] = retract(poses[idx], delta[6 * idx : 6 * idx + 6])
+        def _cost(candidate: list[Pose]) -> float:
+            """候选位姿的总加权残差平方和（用于 LM 步长接受判据）。"""
+            r_prior_c = se3_log(prior.inverse().compose(candidate[graph.prior_index]))
+            acc = float(r_prior_c @ (prior_w * r_prior_c))
+            for edge in graph.odom_edges:
+                rr = odometry_residual(candidate[edge.i], candidate[edge.j], edge.measurement)
+                w = np.array([1.0 / s**2 for s in edge.sigma])
+                acc += float(rr @ (w * rr))
+            for edge in graph.nhc_edges:
+                rr = nhc_residual(candidate[edge.i], candidate[edge.j], edge.tau, edge.observation)
+                w = np.array([1.0 / edge.observation.sigma_lat**2, 1.0 / edge.observation.sigma_up**2])
+                acc += float(rr @ (w * rr))
+            for edge in graph.attitude_edges:
+                rr = attitude_residual(candidate[edge.i], edge.measurement_rot)
+                acc += float((rr @ rr) / edge.sigma**2)
+            return acc
+
+        lam = damping
+        accepted = False
+        step_norm = float("inf")
+        for _ in range(max_retries if use_lm else 1):
+            delta = spla.spsolve(h + lam * sparse.eye(6 * n, format="csc"), rhs)
+            if not np.all(np.isfinite(delta)):
+                raise RuntimeError("求解出现非有限值（数值发散）")
+            candidate = [retract(poses[idx], delta[6 * idx : 6 * idx + 6]) for idx in range(n)]
+            if not use_lm:
+                poses = candidate
+                step_norm = float(np.linalg.norm(delta))
+                accepted = True
+                break
+            new_cost = _cost(candidate)
+            if new_cost <= total_cost:  # 接受
+                poses = candidate
+                step_norm = float(np.linalg.norm(delta))
+                lam = max(lam * lm_decrease, 1e-9)
+                accepted = True
+                break
+            lam *= lm_increase  # 拒绝 → 增大阻尼重试
+
+        if not accepted:
+            if verbose:
+                print(f"    第 {iteration + 1} 轮：步长被拒绝，提前终止（λ={lam:.3e}）")
+            break
 
         if verbose:
             print(f"    第 {iteration + 1} 轮：残差平方和 {total_cost:.6e}")
-        if float(np.linalg.norm(delta)) < tolerance:
+        if step_norm < tolerance:
             break
 
     return poses, history
+@dataclass(frozen=True)
+class AttitudeEdge:
+    """绝对姿态观测（模拟 IMU 提供的重力/磁力定向，LIO 中姿态通常远优于位置）。"""
+
+    i: int
+    measurement_rot: np.ndarray
+    sigma: float
+
+
+def attitude_residual(pose: Pose, measurement_rot: np.ndarray) -> np.ndarray:
+    """3 维姿态残差 ``Log(R_meas^T R_i)``。"""
+    return so3_log(np.asarray(measurement_rot, dtype=float).T @ pose.rot)

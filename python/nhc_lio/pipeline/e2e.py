@@ -31,7 +31,7 @@ from ..factors.adaptive_noise import NhcNoiseConfig, adaptive_sigma
 from ..factors.nhc_factor import NhcObservation
 from ..geometry.se3 import Pose, rot_to_rpy, rpy_to_rot, so3_exp
 from ..models.onnx_infer import NhcOnnxPredictor
-from ..optimization.pose_graph import NhcEdge, OdomEdge, PoseGraph, solve
+from ..optimization.pose_graph import AttitudeEdge, NhcEdge, OdomEdge, PoseGraph, solve
 from .lidar_odometry import IcpConfig, icp_align
 
 
@@ -56,6 +56,8 @@ class PipelineConfig:
     odom_noise_trans: float            # 模拟里程计平移零偏噪声（m）
     odom_noise_rot: float              # 模拟里程计旋转零偏噪声（rad）
     random_seed: int
+    attitude_sigma: float               # 姿态观测标准差（模拟 IMU 定向，rad）
+    use_attitude_prior: bool           # 是否注入姿态观测（默认关闭：当前实验仅用里程计 + NHC）
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,7 @@ def _nhc_edges(
     odom_diag: list[dict],
     config: PipelineConfig,
     predictor: NhcOnnxPredictor | None,
+    truth_poses: np.ndarray | None = None,
 ) -> list[NhcEdge]:
     """按方案构造 NHC 边。"""
     edges: list[NhcEdge] = []
@@ -192,11 +195,17 @@ def _nhc_edges(
                 sigma_lat=sigma_lat, sigma_up=sigma_up, confidence=1.0, source="net",
             )
         elif variant == "oracle":
-            idx = keyframes[k].imu_index
+            # Oracle 使用「真值相对位移算出的区间平均速度」，与残差定义严格一致（残差在真值处恒为 0）
+            if truth_poses is None:
+                raise ValueError("oracle 方案需要 truth_poses")
+            d = truth_poses[k, :3, 3] - truth_poses[k - 1, :3, 3]
+            u = truth_poses[k - 1, :3, :3].T @ d
+            sigma = adaptive_sigma(v_od, dda, config.noise)
             obs = NhcObservation(
-                time=keyframes[k].time, v_lat=float(sequence.v_lat[idx]), v_up=float(sequence.v_up[idx]),
-                sigma_lat=adaptive_sigma(v_od, dda, config.noise)[0],
-                sigma_up=adaptive_sigma(v_od, dda, config.noise)[1],
+                time=keyframes[k].time,
+                v_lat=float(u[1] / tau),
+                v_up=float(u[2] / tau),
+                sigma_lat=sigma[0], sigma_up=sigma[1],
                 confidence=1.0, source="oracle",
             )
         else:
@@ -285,7 +294,22 @@ def run_variant(
         odom_edges, init_poses, diagnostics = prepare_odometry(keyframes, config, sequence, truth_poses)
     else:
         odom_edges, init_poses, diagnostics = prepared
-    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor)
+    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor, truth_poses)
+
+    # 姿态观测（模拟 IMU 定向）：仅在显式开启时注入。默认关闭，
+    # 因为「用真值姿态+噪声」会给图提供绝对定向，属强假设，需在报告中单独说明。
+    if config.use_attitude_prior:
+        rng_att = np.random.default_rng(config.random_seed + 7)
+        attitude_edges = [
+            AttitudeEdge(
+                i=k,
+                measurement_rot=truth_poses[k, :3, :3] @ so3_exp(rng_att.normal(0.0, config.attitude_sigma, 3)),
+                sigma=config.attitude_sigma,
+            )
+            for k in range(len(keyframes))
+        ]
+    else:
+        attitude_edges = []
 
     graph = PoseGraph(
         poses=list(init_poses),
@@ -293,6 +317,7 @@ def run_variant(
         nhc_edges=nhc_edges,
         prior_index=0,
         prior_sigma=tuple(config.prior_sigma),
+        attitude_edges=attitude_edges,
     )
     solved, history = solve(
         graph,

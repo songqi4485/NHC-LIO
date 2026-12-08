@@ -76,11 +76,11 @@ def main() -> int:
     }
     先验噪声 = (1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6)
     NHC噪声 = NhcNoiseConfig(
-        sigma_min=0.20,
-        sigma_max=2.0,
+        sigma_min=0.05,
+        sigma_max=1.0,
         scale_y=1.0,
-        fixed_sigma_lat=0.30,
-        fixed_sigma_up=0.30,
+        fixed_sigma_lat=0.05,
+        fixed_sigma_up=0.05,
     )
     求解器 = {"max_iterations": 12, "damping": 1e-6, "tolerance": 1e-8, "fd_epsilon": 1e-6}
     运行根目录 = 项目根 / "runs"
@@ -142,6 +142,8 @@ def main() -> int:
         odom_noise_trans=里程计注入噪声["平移_m"],
         odom_noise_rot=里程计注入噪声["旋转_rad"],
         random_seed=随机种子,
+        attitude_sigma=0.01,
+        use_attitude_prior=False,
     )
 
     print("=" * 84)

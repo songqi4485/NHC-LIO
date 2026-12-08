@@ -1,0 +1,42 @@
+{
+  "实验编号": "NHC-LIO-003",
+  "序列": [
+    "SIM-rough-20261208",
+    "SIM-low_friction-20261208"
+  ],
+  "方案": [
+    "base",
+    "nhc_i",
+    "nhc_ii",
+    "nhc_iii",
+    "oracle"
+  ],
+  "关键帧步长": 1,
+  "输入窗口": 10,
+  "ICP": {
+    "体素_m": 0.8,
+    "最大迭代": 25,
+    "对应距离_m": 1.0,
+    "最少内点": 200,
+    "收敛阈值_m": 0.0001
+  },
+  "里程计噪声": {
+    "sigma_trans": 0.08,
+    "sigma_rot": 0.02,
+    "sigma_scale": 2.0
+  },
+  "NHC噪声": {
+    "sigma_min": 0.2,
+    "sigma_max": 2.0,
+    "S_Y": 1.0,
+    "fixed_sigma_lat": 0.3,
+    "fixed_sigma_up": 0.3
+  },
+  "求解器": {
+    "max_iterations": 12,
+    "damping": 1e-06,
+    "tolerance": 1e-08,
+    "fd_epsilon": 1e-06
+  },
+  "随机种子": 20261208
+}
