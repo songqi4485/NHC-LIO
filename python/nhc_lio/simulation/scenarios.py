@@ -18,6 +18,7 @@ import numpy as np
 
 from .sensors import ImuParams, LidarParams, SensorMount
 from .terrain import (
+    ObstacleField,
     CrossSlopeTerrain,
     FlatTerrain,
     FrictionField,
@@ -239,3 +240,37 @@ def build_routes(length: float = 260.0, curve_radius: float = 90.0) -> dict[str,
         "s_curve": Route(waypoints=s_弯, name="S 弯路线"),
         "composite": Route(waypoints=复合, name="复合路线（直行 + 左/右转）"),
     }
+def build_obstacles(
+    route: "Route",
+    spacing: float,
+    lateral_offset: float,
+    pole_radius: float,
+    pole_height: float,
+    wall_margin: float,
+    wall_height: float,
+) -> ObstacleField:
+    """沿路线生成电线杆，并在路线两侧远处放置围墙（提供水平强约束）。"""
+    waypoints = route.waypoints
+    poles: list[tuple[float, float, float, float]] = []
+    accumulated = 0.0
+    next_mark = 0.0
+    for i in range(1, waypoints.shape[0]):
+        start, end = waypoints[i - 1], waypoints[i]
+        seg = float(np.linalg.norm(end - start))
+        if seg < 1e-9:
+            continue
+        direction = (end - start) / seg
+        normal = np.array([-direction[1], direction[0]])
+        while accumulated + seg >= next_mark:
+            ratio = (next_mark - accumulated) / seg
+            centre = start + (end - start) * ratio
+            for sign in (+1.0, -1.0):
+                offset = centre + sign * lateral_offset * normal
+                poles.append((float(offset[0]), float(offset[1]), pole_radius, pole_height))
+            next_mark += spacing
+        accumulated += seg
+
+    y_min = float(waypoints[:, 1].min())
+    y_max = float(waypoints[:, 1].max())
+    walls = ((y_min - wall_margin, wall_height), (y_max + wall_margin, wall_height))
+    return ObstacleField(poles=tuple(poles), walls=tuple(walls))

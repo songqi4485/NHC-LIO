@@ -201,6 +201,8 @@ class LidarSimulator:
             pts = origin + 方向世界[活跃] * t_act[:, None]
             h = self._terrain.height(pts[:, 0], pts[:, 1])
             穿越 = pts[:, 2] <= h
+            if self._terrain.obstacles is not None:
+                穿越 |= self._terrain.obstacles.inside(pts[:, 0], pts[:, 1], pts[:, 2])
             idx_act = np.flatnonzero(活跃)
             if np.any(穿越):
                 命中 = idx_act[穿越]

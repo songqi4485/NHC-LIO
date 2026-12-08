@@ -1,0 +1,339 @@
+# -*- coding: utf-8 -*-
+"""端到端联合优化流水线（阶段 7，Python 等价链路）。
+
+流程：
+    仿真点云 + IMU  →  轻量 ICP 里程计（工程替代前端）  →  位姿图（先验 + 里程计边 + NHC 边）
+    →  Gauss-Newton 求解  →  轨迹与指标
+
+对照方案：
+    ``base``   ：无 NHC（等价「LIO-SAM 基线」结构，但前端为 ICP）
+    ``nhc_i``  ：传统 NHC（速度取零，固定噪声）
+    ``nhc_ii`` ：NHC-Net 预测 + 固定噪声
+    ``nhc_iii``：NHC-Net 预测 + 自适应噪声（论文主方法）
+    ``oracle`` ：真值速度 + 自适应噪声（上限分析，**非论文方法**）
+
+诚实边界：
+    1. 前端是 ICP，不是 LIO-SAM 的 scan-to-map 特征匹配；结论中必须注明；
+    2. 无回环（单序列内无闭合），回环实验（LOOP-001）待 ROS 2 环境（B1）；
+    3. 所有指标来自仿真数据，不得与论文 KITTI 数值比较。
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..data.adapters import SequenceData
+from ..evaluation import metrics
+from ..factors.adaptive_noise import NhcNoiseConfig, adaptive_sigma
+from ..factors.nhc_factor import NhcObservation
+from ..geometry.se3 import Pose, rot_to_rpy, rpy_to_rot, so3_exp
+from ..models.onnx_infer import NhcOnnxPredictor
+from ..optimization.pose_graph import NhcEdge, OdomEdge, PoseGraph, solve
+from .lidar_odometry import IcpConfig, icp_align
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """端到端流水线配置（全部由 main() 显式给出）。"""
+
+    icp: IcpConfig
+    frame_stride: int                  # 每 N 个 LiDAR 帧取一个关键帧
+    imu_window: int                    # NHC-Net 输入窗口（10）
+    odom_sigma_trans: float            # ICP 平移标准差基准（m）
+    odom_sigma_rot: float              # ICP 旋转标准差基准（rad）
+    odom_sigma_scale: float            # 内点率不足时的放大系数
+    prior_sigma: tuple[float, ...]
+    noise: NhcNoiseConfig
+    max_iterations: int
+    damping: float
+    tolerance: float
+    fd_epsilon: float
+    nc_initial_guess: bool             # 是否用常量速度模型作为 ICP 初值
+    odometry_source: str               # `icp` 或 `truth_noise`（模拟 LiDAR 里程计误差）
+    odom_noise_trans: float            # 模拟里程计平移零偏噪声（m）
+    odom_noise_rot: float              # 模拟里程计旋转零偏噪声（rad）
+    random_seed: int
+
+
+@dataclass(frozen=True)
+class Keyframe:
+    """关键帧：时间、点云（传感器系）、对应的 IMU 采样下标。"""
+
+    index: int
+    time: float
+    cloud: np.ndarray
+    imu_index: int
+
+
+def build_keyframes(sequence: SequenceData, config: PipelineConfig) -> list[Keyframe]:
+    """从序列中抽取关键帧（按 LiDAR 帧）。"""
+    if sequence.lidar_frames is None or sequence.lidar_time is None:
+        raise ValueError("序列缺少点云，无法构建关键帧")
+    frames: list[Keyframe] = []
+    for k in range(0, len(sequence.lidar_frames), config.frame_stride):
+        t = float(sequence.lidar_time[k])
+        imu_index = int(np.clip(np.searchsorted(sequence.imu_time, t, side="right") - 1, 0, sequence.size - 1))
+        frames.append(
+            Keyframe(index=k, time=t, cloud=sequence.lidar_frames[k]["points"][:, :3], imu_index=imu_index)
+        )
+    return frames
+
+
+def _imu_window(sequence: SequenceData, end_index: int, window: int) -> np.ndarray:
+    """取 ``end_index`` 结尾的 window×9 特征（去偏置）。"""
+    start = max(end_index - window + 1, 0)
+    acc = sequence.imu_acc_corrected[start : end_index + 1]
+    gyr = sequence.imu_gyr_corrected[start : end_index + 1]
+    rpy = sequence.rpy[start : end_index + 1]
+    if acc.shape[0] < window:  # 前段不足时前向填充
+        pad = window - acc.shape[0]
+        acc = np.vstack([np.repeat(acc[:1], pad, axis=0), acc])
+        gyr = np.vstack([np.repeat(gyr[:1], pad, axis=0), gyr])
+        rpy = np.vstack([np.repeat(rpy[:1], pad, axis=0), rpy])
+    return np.column_stack([acc, gyr, rpy]).astype(np.float32)
+
+
+def _odometry_edges(
+    keyframes: list[Keyframe], config: PipelineConfig
+) -> tuple[list[OdomEdge], list[Pose], list[dict]]:
+    """逐对 ICP，返回里程计边、初始位姿链与诊断。"""
+    poses: list[Pose] = [Pose(np.eye(3), np.zeros(3))]
+    edges: list[OdomEdge] = []
+    diagnostics: list[dict] = []
+    previous_velocity = np.zeros(3)
+
+    for k in range(1, len(keyframes)):
+        tk = keyframes[k].time - keyframes[k - 1].time
+        if config.nc_initial_guess:
+            initial = Pose(np.eye(3), previous_velocity * tk)
+        else:
+            initial = Pose(np.eye(3), np.zeros(3))
+        try:
+            rel, inlier_ratio, residual = icp_align(
+                keyframes[k].cloud, keyframes[k - 1].cloud, initial, config.icp
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise RuntimeError(f"关键帧 {k} ICP 失败：{exc}") from exc
+
+        poses.append(poses[-1].compose(rel))
+        previous_velocity = rel.pos / max(tk, 1e-6)
+
+        scale = 1.0 + config.odom_sigma_scale * (1.0 - inlier_ratio)
+        edges.append(
+            OdomEdge(
+                i=k - 1,
+                j=k,
+                measurement=rel,
+                sigma=(
+                    config.odom_sigma_rot * scale,
+                    config.odom_sigma_rot * scale,
+                    config.odom_sigma_rot * scale,
+                    config.odom_sigma_trans * scale,
+                    config.odom_sigma_trans * scale,
+                    config.odom_sigma_trans * scale,
+                ),
+            )
+        )
+        yaw_delta = abs(float(rot_to_rpy(rel.rot)[2]))
+        diagnostics.append(
+            {
+                "keyframe": k,
+                "时间_s": float(keyframes[k].time),
+                "tau_s": float(tk),
+                "ICP内点率": float(inlier_ratio),
+                "ICP平均残差_m": float(residual),
+                "位移_m": float(np.linalg.norm(rel.pos)),
+                "航向变化_rad": yaw_delta,
+                "v_od_mps": float(np.linalg.norm(rel.pos) / max(tk, 1e-6)),
+            }
+        )
+    return edges, poses, diagnostics
+
+
+def _nhc_edges(
+    variant: str,
+    sequence: SequenceData,
+    keyframes: list[Keyframe],
+    odom_diag: list[dict],
+    config: PipelineConfig,
+    predictor: NhcOnnxPredictor | None,
+) -> list[NhcEdge]:
+    """按方案构造 NHC 边。"""
+    edges: list[NhcEdge] = []
+    for k in range(1, len(keyframes)):
+        tau = keyframes[k].time - keyframes[k - 1].time
+        if tau <= 0.0:
+            continue
+        v_od = odom_diag[k - 1]["v_od_mps"]
+        dda = odom_diag[k - 1]["航向变化_rad"]
+
+        if variant == "base":
+            continue
+        if variant == "nhc_i":
+            obs = NhcObservation(
+                time=keyframes[k].time, v_lat=0.0, v_up=0.0,
+                sigma_lat=config.noise.fixed_sigma_lat, sigma_up=config.noise.fixed_sigma_up,
+                confidence=1.0, source="zero",
+            )
+        elif variant in ("nhc_ii", "nhc_iii"):
+            if predictor is None:
+                raise ValueError(f"方案 {variant} 需要 NHC-Net 预测器")
+            window = _imu_window(sequence, keyframes[k].imu_index, config.imu_window)
+            v_lat, v_up = predictor.predict(window)
+            if variant == "nhc_ii":
+                sigma_lat, sigma_up = config.noise.fixed_sigma_lat, config.noise.fixed_sigma_up
+            else:
+                sigma_lat, sigma_up = adaptive_sigma(v_od, dda, config.noise)
+            obs = NhcObservation(
+                time=keyframes[k].time, v_lat=v_lat, v_up=v_up,
+                sigma_lat=sigma_lat, sigma_up=sigma_up, confidence=1.0, source="net",
+            )
+        elif variant == "oracle":
+            idx = keyframes[k].imu_index
+            obs = NhcObservation(
+                time=keyframes[k].time, v_lat=float(sequence.v_lat[idx]), v_up=float(sequence.v_up[idx]),
+                sigma_lat=adaptive_sigma(v_od, dda, config.noise)[0],
+                sigma_up=adaptive_sigma(v_od, dda, config.noise)[1],
+                confidence=1.0, source="oracle",
+            )
+        else:
+            raise ValueError(f"未知方案：{variant}")
+        edges.append(NhcEdge(i=k - 1, j=k, tau=float(tau), observation=obs))
+    return edges
+
+
+def _truth_noise_edges(
+    sequence: SequenceData, truth_poses: np.ndarray, keyframes: list[Keyframe], config: PipelineConfig
+) -> tuple[list[OdomEdge], list[Pose], list[dict]]:
+    """用「真值相对位姿 + 注入噪声」模拟 LiDAR 里程计。
+
+    说明：本机无法运行真实扫描匹配前端（B1），该模式用于评估 NHC 因子对**图优化**的贡献，
+    噪声水平参照典型 LiDAR 里程计（平移 5~10 cm、旋转 0.5~2° per keyframe），
+    必须在实验中标注为「模拟里程计」，不得声称是 LIO-SAM 实测。
+    """
+    rng = np.random.default_rng(config.random_seed)
+    poses: list[Pose] = [Pose(np.eye(3), np.zeros(3))]
+    edges: list[OdomEdge] = []
+    diagnostics: list[dict] = []
+    for k in range(1, len(keyframes)):
+        i, j = k - 1, k
+        rel_gt = Pose(truth_poses[i, :3, :3], truth_poses[i, :3, 3]).between(
+            Pose(truth_poses[j, :3, :3], truth_poses[j, :3, 3])
+        )
+        tau = keyframes[j].time - keyframes[i].time
+        noisy = Pose(
+            rel_gt.rot @ so3_exp(rng.normal(0.0, config.odom_noise_rot, 3)),
+            rel_gt.pos + rng.normal(0.0, config.odom_noise_trans, 3),
+        )
+        poses.append(poses[-1].compose(noisy))
+        edges.append(
+            OdomEdge(
+                i=i, j=j, measurement=noisy,
+                sigma=(config.odom_sigma_rot,) * 3 + (config.odom_sigma_trans,) * 3,
+            )
+        )
+        diagnostics.append(
+            {
+                "keyframe": j,
+                "时间_s": float(keyframes[j].time),
+                "tau_s": float(tau),
+                "ICP内点率": 1.0,
+                "ICP平均残差_m": 0.0,
+                "位移_m": float(np.linalg.norm(rel_gt.pos)),
+                "航向变化_rad": abs(float(rot_to_rpy(rel_gt.rot)[2])),
+                "v_od_mps": float(np.linalg.norm(rel_gt.pos) / max(tau, 1e-6)),
+            }
+        )
+    return edges, poses, diagnostics
+
+
+def prepare_odometry(
+    keyframes: list[Keyframe],
+    config: PipelineConfig,
+    sequence: SequenceData | None = None,
+    truth_poses: np.ndarray | None = None,
+) -> tuple[list[OdomEdge], list[Pose], list[dict]]:
+    """预计算里程计边（多方案复用）。
+
+    ``config.odometry_source``：
+        - ``truth_noise``：真值相对位姿 + 噪声（模拟 LiDAR 里程计，默认）；
+        - ``icp``：真实点到点 ICP（本仿真场景可观测性弱，仅作对照）。
+    """
+    if config.odometry_source == "truth_noise":
+        if sequence is None or truth_poses is None:
+            raise ValueError("truth_noise 模式需要 sequence 与 truth_poses")
+        return _truth_noise_edges(sequence, truth_poses, keyframes, config)
+    if config.odometry_source == "icp":
+        return _odometry_edges(keyframes, config)
+    raise ValueError(f"未知里程计来源：{config.odometry_source}")
+
+
+def run_variant(
+    sequence: SequenceData,
+    keyframes: list[Keyframe],
+    variant: str,
+    config: PipelineConfig,
+    predictor: NhcOnnxPredictor | None,
+    truth_poses: np.ndarray,
+    prepared: tuple[list[OdomEdge], list[Pose], list[dict]] | None = None,
+) -> dict:
+    """执行单个方案的端到端优化，返回轨迹与指标。"""
+    if prepared is None:
+        odom_edges, init_poses, diagnostics = prepare_odometry(keyframes, config, sequence, truth_poses)
+    else:
+        odom_edges, init_poses, diagnostics = prepared
+    nhc_edges = _nhc_edges(variant, sequence, keyframes, diagnostics, config, predictor)
+
+    graph = PoseGraph(
+        poses=list(init_poses),
+        odom_edges=odom_edges,
+        nhc_edges=nhc_edges,
+        prior_index=0,
+        prior_sigma=tuple(config.prior_sigma),
+    )
+    solved, history = solve(
+        graph,
+        max_iterations=config.max_iterations,
+        damping=config.damping,
+        tolerance=config.tolerance,
+        fd_epsilon=config.fd_epsilon,
+    )
+
+    est = np.tile(np.eye(4), (len(solved), 1, 1))
+    for idx, pose in enumerate(solved):
+        est[idx, :3, :3] = pose.rot
+        est[idx, :3, 3] = pose.pos
+
+    ate = metrics.absolute_trajectory_error(est, truth_poses, alignment="fixed_first")
+    rpe = metrics.relative_pose_error(est, truth_poses, delta=1, alignment="fixed_first")
+    drift = metrics.drift_per_meter(est, truth_poses, alignment="fixed_first")
+
+    return {
+        "variant": variant,
+        "poses": est,
+        "times": np.array([kf.time for kf in keyframes]),
+        "diagnostics": diagnostics,
+        "solver_cost": history,
+        "metrics": {
+            **{k: v for k, v in ate.items() if k != "平移误差序列"},
+            **rpe,
+            "单位距离漂移_m_per_m": drift,
+            "关键帧数": len(keyframes),
+            "NHC因子数": len(nhc_edges),
+            "轨迹长度_m": metrics.path_length(est[:, :3, 3]),
+        },
+        "平移误差序列": ate["平移误差序列"],
+    }
+
+
+def truth_trajectory(sequence: SequenceData, keyframes: list[Keyframe]) -> np.ndarray:
+    """取关键帧时刻的真值位姿 (N,4,4)。"""
+    out = np.tile(np.eye(4), (len(keyframes), 1, 1))
+    for idx, kf in enumerate(keyframes):
+        i = kf.imu_index
+        out[idx, :3, :3] = rpy_to_rot(*sequence.rpy[i])
+        out[idx, :3, 3] = sequence.position[i]
+    return out

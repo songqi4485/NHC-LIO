@@ -201,12 +201,34 @@ class FrictionField:
 
 
 @dataclass(frozen=True)
+class ObstacleField:
+    """环境竖直结构（电线杆 / 围墙），为 LiDAR 提供水平方向的强约束。
+
+    背景：只有地面点的世界会导致点到点 ICP 在水平面内滑动（观测退化），
+    因此仿真场景必须包含竖直结构，否则 LiDAR 里程计不可观。
+    """
+
+    poles: tuple[tuple[float, float, float, float], ...] = ()   # (x, y, 半径, 高度)
+    walls: tuple[tuple[float, float], ...] = ()                 # (y 位置, 高度)
+
+    def inside(self, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+        """点是否落在任一障碍物内部（用于光线求交）。"""
+        hit = np.zeros_like(np.asarray(x, dtype=float), dtype=bool)
+        for px, py, r, h in self.poles:
+            hit |= ((x - px) ** 2 + (y - py) ** 2 <= r * r) & (z <= h)
+        for wy, h in self.walls:
+            hit |= (np.abs(y - wy) <= 0.5) & (z <= h)
+        return hit
+
+
+@dataclass(frozen=True)
 class TerrainField:
-    """地形总场：高程分量叠加 + 摩擦场。"""
+    """地形总场：高程分量叠加 + 摩擦场 + 可选竖直障碍物。"""
 
     components: tuple[HeightComponent, ...]
     friction_field: FrictionField
     description: str
+    obstacles: ObstacleField | None = None
 
     def height(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         total = np.zeros_like(np.asarray(x, dtype=float))

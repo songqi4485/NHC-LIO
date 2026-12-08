@@ -19,6 +19,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from nhc_lio.simulation.runner import run_scenario, save_result  # noqa: E402
 from nhc_lio.simulation.scenarios import (  # noqa: E402
     ControllerParams,
     ScenarioConfig,
+    build_obstacles,
     build_routes,
     build_terrain_catalog,
 )
@@ -55,6 +57,14 @@ def main() -> int:
     随机种子 = 20261208
     输出根目录 = 项目根 / "data" / "raw" / "simulation"
     点云抽样间隔 = 2           # 每 2 帧保存一次点云，控制磁盘体积
+    障碍物 = {
+        "杆间距_m": 12.0,
+        "杆侧向偏移_m": 7.0,
+        "杆半径_m": 0.25,
+        "杆高度_m": 4.5,
+        "围墙余量_m": 12.0,
+        "围墙高度_m": 6.0,
+    }
 
     lidar_params = LidarParams(
         n_scans=64,
@@ -167,7 +177,19 @@ def main() -> int:
             lidar_subsample=点云抽样间隔,
         )
         print(f"[{index + 1}/{len(args.terrains.split(','))}] 地形：{terrain_key}（{地形目录.fields[terrain_key].description}）")
-        result = run_scenario(scenario, 地形目录.fields[terrain_key], verbose=True, progress_every=4.0)
+        场地 = replace(
+            地形目录.fields[terrain_key],
+            obstacles=build_obstacles(
+                路线目录[路线名],
+                障碍物["杆间距_m"],
+                障碍物["杆侧向偏移_m"],
+                障碍物["杆半径_m"],
+                障碍物["杆高度_m"],
+                障碍物["围墙余量_m"],
+                障碍物["围墙高度_m"],
+            ),
+        )
+        result = run_scenario(scenario, 场地, verbose=True, progress_every=4.0)
         序列目录 = save_result(result, 输出目录)
 
         v_lat = result.truth["v_lat"]
