@@ -1,0 +1,81 @@
+#!/bin/sh
+# =============================================================================
+# NHC-LIO 项目 commit-msg 校验钩子
+#
+# 规则：所有提交信息必须使用中文，统一采用 <类型>: <中文说明> 格式。
+# 安装：git config core.hooksPath .githooks
+# 绕过：如需临时绕过，请显式使用 git commit --no-verify（不推荐）。
+# =============================================================================
+
+msg_file="$1"
+
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+    printf '错误：未找到提交信息文件，commit-msg 钩子退出。\n' >&2
+    exit 1
+fi
+
+# 读取提交信息：去掉注释行、剪刀线以下内容、空行与行尾空白，取首个有效行作为标题
+subject=$(sed -e 's/[[:space:]]*$//' "$msg_file" \
+    | sed -e '/^#/d' \
+    | sed -e '/^------------------------ >8 ------------------------$/,$d' \
+    | sed -e '/^[[:space:]]*$/d' \
+    | head -n 1)
+
+if [ -z "$subject" ]; then
+    printf '%s\n' \
+        '提交被拒绝：提交信息为空。' \
+        '请使用中文提交信息，格式为 <类型>: <中文说明>，例如：' \
+        '    初始化: 构建 NHC-LIO 项目骨架与 Git 规范' >&2
+    exit 1
+fi
+
+# 类型白名单：初始化 / 功能 / 修复 / 测试 / 可视化 / 文档 / 重构 / 性能 / 配置 / 构建 / 实验 / 数据 / 发布 / 合并 / 回滚 / 依赖 / 安全 / 样式 / 杂项
+pattern='^(初始化|功能|修复|测试|可视化|文档|重构|性能|配置|构建|实验|数据|发布|合并|回滚|依赖|安全|样式|杂项)(\([^)]+\))?[:：][[:space:]]*[^[:space:]]'
+
+if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
+    printf '%s\n' \
+        '提交被拒绝：提交信息不符合 <类型>: <中文说明> 格式。' \
+        "当前标题：$subject" \
+        '可用类型：初始化 / 功能 / 修复 / 测试 / 可视化 / 文档 / 重构 / 性能 / 配置 / 构建 / 实验 / 数据 / 发布 / 合并 / 回滚 / 依赖 / 安全 / 样式 / 杂项' \
+        '示例：功能: 实现 NHC 因子残差与解析雅可比' >&2
+    exit 1
+fi
+
+# 去掉类型前缀后，说明部分必须包含中文（非 ASCII 字节）
+description=$(printf '%s\n' "$subject" | sed -e 's/^[^:：]*[:：][[:space:]]*//')
+
+if [ -z "$description" ]; then
+    printf '提交被拒绝：缺少中文说明内容。\n' >&2
+    exit 1
+fi
+
+if ! printf '%s' "$description" | LC_ALL=C grep -q '[^ -~]'; then
+    printf '%s\n' \
+        '提交被拒绝：说明部分必须使用中文。' \
+        "当前标题：$subject" \
+        '示例：修复: 修正自适应 NHC 噪声在静止状态下的奇异问题' >&2
+    exit 1
+fi
+
+# 标题长度提示：中文按 UTF-8 多字节计，超过 200 字节（约 65 个汉字）视为过长
+byte_length=$(printf '%s' "$subject" | LC_ALL=C wc -c | tr -d '[:space:]')
+
+if [ "${byte_length:-0}" -gt 200 ]; then
+    printf '%s\n' \
+        '提交被拒绝：标题过长（建议不超过 50 个字符，约 150 字节）。' \
+        '请把细节写入提交正文，正文每行建议不超过 72 个字符。' >&2
+    exit 1
+fi
+
+# 提醒：提交信息应只描述源码、配置、测试与文档的变更
+if ! printf '%s\n' "$subject" | grep -Eq '^(文档|配置|数据)'; then
+    if git diff --cached --name-only 2>/dev/null | grep -Eq '\.(pt|pth|npz|npy|bag|db3|mcap|pcd|ply)$'; then
+        printf '%s\n' \
+            '警告：暂存区包含模型权重、张量或数据集产物，按规范不应入库。' \
+            '如确需提交，请使用 git commit --no-verify 并说明理由。' >&2
+        exit 1
+    fi
+fi
+
+printf '提交信息校验通过：%s\n' "$subject"
+exit 0

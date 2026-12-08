@@ -1,0 +1,90 @@
+# =============================================================================
+# NHC-LIO 项目 .gitattributes
+# 目标：仓库内统一使用 LF，避免 Windows / Linux 与 ROS 2、Shell 钩子的换行差异。
+# =============================================================================
+
+# 默认：由 Git 自动判定文本文件，并统一以 LF 入库
+* text=auto
+
+# ---------------- 源码与脚本（强制 LF） ----------------
+*.py      text eol=lf
+*.sh      text eol=lf
+*.bash    text eol=lf
+*.zsh     text eol=lf
+*.ps1     text eol=lf
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+.githooks/* text eol=lf
+*.cpp     text eol=lf
+*.cc      text eol=lf
+*.cxx     text eol=lf
+*.h       text eol=lf
+*.hpp     text eol=lf
+*.c       text eol=lf
+*.cu      text eol=lf
+*.cmake   text eol=lf
+CMakeLists.txt text eol=lf
+
+# ---------------- 配置、文档与元数据 ----------------
+*.md      text eol=lf
+*.rst     text eol=lf
+*.txt     text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.json    text eol=lf
+*.json5   text eol=lf
+*.toml    text eol=lf
+*.cfg     text eol=lf
+*.ini     text eol=lf
+*.xml     text eol=lf
+*.urdf    text eol=lf
+*.xacro   text eol=lf
+*.launch  text eol=lf
+*.rviz    text eol=lf
+*.msg     text eol=lf
+*.srv     text eol=lf
+*.action  text eol=lf
+.gitignore    text eol=lf
+.gitattributes text eol=lf
+.gitmessage   text eol=lf
+Dockerfile    text eol=lf
+*.dockerfile  text eol=lf
+
+# ---------------- 二进制文件（禁止换行转换与文本差异） ----------------
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.gif     binary
+*.webp    binary
+*.svg     text eol=lf
+*.pdf     binary
+*.pt      binary
+*.pth     binary
+*.ckpt    binary
+*.onnx    binary
+*.npz     binary
+*.npy     binary
+*.h5      binary
+*.pkl     binary
+*.bag     binary
+*.db3     binary
+*.mcap    binary
+*.pcd     binary
+*.ply     binary
+*.stl     binary
+*.las     binary
+*.laz     binary
+*.zip     binary
+*.gz      binary
+*.7z      binary
+
+# ---------------- 语言统计与差异策略 ----------------
+*.py      diff=python
+*.ipynb   -diff merge=binary linguist-detectable=false
+*.pcd     -diff
+*.ply     -diff
+*.bag     -diff
+*.mcap    -diff
+*.pt      -diff
+*.pth     -diff
+*.npz     -diff

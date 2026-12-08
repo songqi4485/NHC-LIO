@@ -1,0 +1,128 @@
+# =============================================================================
+# NHC-LIO 项目 .gitignore
+# 原则：只追踪源码、配置、测试与文档；数据集、模型权重与实验产物一律不入库。
+# =============================================================================
+
+# ---------------- 操作系统与编辑器 ----------------
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+*~
+.tmp/
+.temp/
+
+# ---------------- Python ----------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# ---------------- C++ / CMake / ROS 2 构建产物 ----------------
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dll
+*.dylib
+*.gcda
+*.gcno
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# ---------------- 数据集（严禁入库，仅保留占位文件） ----------------
+data/raw/*
+data/processed/*
+data/interim/*
+data/synthetic/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/interim/.gitkeep
+
+# ---------------- 实验运行、检查点与结果产物 ----------------
+runs/*
+checkpoints/*
+outputs/*
+!runs/.gitkeep
+!checkpoints/.gitkeep
+results/**/*
+!results/**/
+!results/**/.gitkeep
+
+# ---------------- 模型权重与张量 ----------------
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.safetensors
+*.npz
+*.npy
+*.h5
+*.hdf5
+*.pkl
+*.joblib
+*.bin
+
+# ---------------- 点云 / 轨迹 / 地图产物 ----------------
+*.bag
+*.db3
+*.mcap
+*.pcd
+*.ply
+*.las
+*.laz
+*.stl
+*.tif
+*.tiff
+
+# ---------------- 可视化与论文插图（统一输出到 results/） ----------------
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.svg
+*.eps
+*.pdf
+*.mp4
+*.avi
+
+# ---------------- 压缩包与大文件 ----------------
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.rar
+
+# ---------------- 敏感信息与本地配置 ----------------
+.env
+.env.*
+*.local
+secrets/
